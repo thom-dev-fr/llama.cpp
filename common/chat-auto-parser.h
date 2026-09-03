@@ -24,6 +24,7 @@ struct template_params {
     json                tools;
     bool                add_generation_prompt = false;
     bool                enable_thinking       = true;
+    bool                normalize_messages    = true;
     std::optional<json> extra_context         = std::nullopt;
 };
 
@@ -72,6 +73,7 @@ struct generation_params {
     bool                                  add_inference = false;
     bool                                  mark_input    = true;  // whether to mark input strings in the jinja context
     common_peg_tokens                     specials;
+    bool                                  normalize_messages = true;
 
     // texts of the media_marker parts, the renderer marks them with COMMON_CHAT_MARK_MEDIA
     std::vector<std::string> media_markers;
@@ -263,11 +265,16 @@ struct analyze_reasoning : analyze_base {
     std::string start;  // e.g., "<think>", "[THINK]", "<|START_THINKING|>", ""
     std::string end;    // e.g., "</think>", "[BEGIN FINAL RESPONSE]", "<|END_THINKING|>"
 
+    bool supports_reasoning              = false;
+    bool supports_reasoning_toggle       = false;
+    bool supports_reasoning_toggle_known = false;
+
     analyze_reasoning() = default;
     analyze_reasoning(const common_chat_template & tmpl, bool supports_tools);
     analyze_reasoning(std::string start_, std::string end_) : start(std::move(start_)), end(std::move(end_)) {}
 
     common_peg_parser build_parser(parser_build_context & ctx) const override;
+    void              detect_capabilities();
 
   private:
     // Look for reasoning markers in rendered content
