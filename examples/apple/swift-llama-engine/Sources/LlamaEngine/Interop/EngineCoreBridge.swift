@@ -123,7 +123,9 @@ extension LlamaEngine {
         guard let sessionHandle = rawPtr else {
             throw LlamaError.internalError("null realtime handle")
         }
-        let session = RealtimeSession(handle: sessionHandle)
+        // opening resumes a paused engine, its capabilities are known from here
+        let duplex = (try? capabilitiesSync())?.modelCapabilities?.audioDuplex == true
+        let session = RealtimeSession(handle: sessionHandle, isFullDuplex: duplex)
         session.readFirstEvent()
         return session
     }

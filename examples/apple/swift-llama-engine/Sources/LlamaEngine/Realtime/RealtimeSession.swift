@@ -6,6 +6,7 @@ import LlamaEngineCore
 public enum RealtimeSessionIntent: Sendable, Hashable {
     /// A conversation for models with ``RuntimeModelCapabilities/realtimeConversation``,
     /// or the live transcription of a model that only has `audio_stream`.
+    /// A full duplex model always opens this one, whatever the intent.
     case conversation
     /// A live transcription session, for models that can also hold a conversation.
     case transcription
@@ -122,8 +123,16 @@ public final class RealtimeSession: AsyncSequence, @unchecked Sendable {
     private var resampler: RealtimeAudioResampler? // guarded by sendLock
     private var firstEvent: Result<RealtimeEvent?, Error>? // read at open, given to the first next()
 
-    init(handle: OpaquePointer) {
+    /// True for a full duplex model (``RuntimeModelCapabilities/audioDuplex``):
+    /// the first ``appendAudio(_:sampleRate:)`` opens a response that speaks
+    /// while it listens, and ``cancelResponse()`` ends it. There are no turns:
+    /// ``commitAudio(final:)``, ``addUserText(_:)``, ``createResponse(outputModalities:maxOutputTokens:toolChoice:eventID:)``
+    /// and ``sendFunctionCallOutput(callID:output:)`` throw ``LlamaError/invalidRequest(_:)``.
+    public let isFullDuplex: Bool
+
+    init(handle: OpaquePointer, isFullDuplex: Bool = false) {
         self.handle = RealtimeHandle(handle)
+        self.isFullDuplex = isFullDuplex
     }
 
     deinit {
@@ -273,6 +282,7 @@ public final class RealtimeSession: AsyncSequence, @unchecked Sendable {
     /// starts a new item; `final` ends the input instead, the last item is
     /// completed once the audio is decoded.
     public func commitAudio(final: Bool = false) throws {
+        try Self.requireTurns("input_audio_buffer.commit", fullDuplex: isFullDuplex)
         try sendLock.withLock {
             if let resampler {
                 try appendLocked(try resampler.flush())
@@ -296,6 +306,7 @@ public final class RealtimeSession: AsyncSequence, @unchecked Sendable {
 
     /// Adds a user text message to the conversation.
     public func addUserText(_ text: String) throws {
+        try Self.requireTurns("conversation.item.create", fullDuplex: isFullDuplex)
         try send([
             "type": "conversation.item.create",
             "item": [
@@ -316,6 +327,7 @@ public final class RealtimeSession: AsyncSequence, @unchecked Sendable {
                                maxOutputTokens: Int? = nil,
                                toolChoice: RealtimeToolChoice? = nil,
                                eventID: String? = nil) throws {
+        try Self.requireTurns("response.create", fullDuplex: isFullDuplex)
         var response: [String: Any] = [:]
         if let outputModalities { response["output_modalities"] = outputModalities.map(\.rawValue) }
         if let maxOutputTokens { response["max_output_tokens"] = maxOutputTokens }
@@ -330,15 +342,24 @@ public final class RealtimeSession: AsyncSequence, @unchecked Sendable {
     /// ``createResponse(outputModalities:maxOutputTokens:toolChoice:eventID:)``
     /// answers it.
     public func sendFunctionCallOutput(callID: String, output: String) throws {
+        try Self.requireTurns("conversation.item.create", fullDuplex: isFullDuplex)
         try send([
             "type": "conversation.item.create",
             "item": ["type": "function_call_output", "call_id": callID, "output": output],
         ])
     }
 
-    /// Stops the response being generated; the conversation goes on.
+    /// Stops the response being generated; the conversation goes on. With a
+    /// full duplex model, the audio sent after it opens the next response.
     public func cancelResponse() throws {
         try send(["type": "response.cancel"])
+    }
+
+    /// The server refuses the events of a turn from a full duplex model.
+    static func requireTurns(_ event: String, fullDuplex: Bool) throws {
+        if fullDuplex {
+            throw LlamaError.invalidRequest("\(event): a full duplex model answers while it listens, there are no turns")
+        }
     }
 
     // MARK: - Internals

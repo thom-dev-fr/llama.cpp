@@ -74,6 +74,8 @@ swift run LlamaRealtimeFileDemo LFM3-Omni-2B-Q4_K_M.gguf mmproj-LFM3-Omni-2B-Q8_
 
 The model files come from `LiquidAI/LFM3-Omni-2B-GGUF`.
 
+With a full duplex model (e.g. Hibiki), the demo prints the translation while it sends the file, then sends 3 s of silence for the last words and ends the response; `--transcribe` is refused.
+
 ## Attachments
 
 When the loaded model advertises compatible capabilities, the composer shows attachment buttons:

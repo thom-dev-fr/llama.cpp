@@ -215,6 +215,8 @@ struct ModelInfoTests {
         let caps = try EngineCapabilities(json: json)
 
         #expect(caps.modelCapabilities?.realtimeConversation == true)
+        #expect(caps.modelCapabilities?.audioDuplex == nil)
+        #expect(try EngineCapabilities(json: #"{"model_capabilities": {"audio_duplex": true}}"#).modelCapabilities?.audioDuplex == true)
         #expect(caps.modelCapabilities?.inputImage == nil)
         #expect(caps.modelCapabilities?.outputModalities == ["text"])
         #expect(caps.modelCapabilities?.voices == ["alice"])

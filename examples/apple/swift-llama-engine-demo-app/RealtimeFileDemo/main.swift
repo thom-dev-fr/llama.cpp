@@ -1,7 +1,9 @@
 // Sends an audio file to a realtime session as a microphone would, in 100 ms
 // chunks at the file's own rate, and prints the text of the response or the
 // transcript. With --speak, the response is also spoken and the voice is
-// written to a 24 kHz WAV file.
+// written to a 24 kHz WAV file. A full duplex model (e.g. Hibiki) answers while
+// it listens: the demo sends the file, then a few seconds of silence for the
+// last words, then ends the response.
 //
 // swift run LlamaRealtimeFileDemo <model.gguf> <mmproj.gguf> <audio file> [--transcribe] [--speak OUT.wav] [--instructions TEXT]
 
@@ -48,7 +50,9 @@ let chunkFrames = AVAudioFrameCount(file.processingFormat.sampleRate / 10)
 print("audio: \(file.length) frames at \(file.processingFormat.sampleRate) Hz, \(file.processingFormat.channelCount) channel(s)")
 
 let session = try await engine.openRealtimeSession()
-if transcribe {
+if session.isFullDuplex {
+    if transcribe { fail("a full duplex model cannot transcribe") }
+} else if transcribe {
     try session.send(json: #"{"type": "session.update", "session": {"type": "transcription"}}"#)
 } else {
     try session.updateSession(instructions: instructions, outputModalities: [.text])
@@ -65,10 +69,15 @@ while file.framePosition < file.length {
     try file.read(into: buffer, frameCount: chunkFrames)
     try session.appendAudio(buffer)
 }
-try session.commitAudio()
 let responseStart = Date()
-if !transcribe {
-    try session.createResponse(outputModalities: speakURL != nil ? [.text, .audio] : [.text])
+if session.isFullDuplex {
+    try session.appendAudio([Float](repeating: 0, count: Int(session.inputSampleRate) * 3), sampleRate: session.inputSampleRate)
+    try session.cancelResponse()
+} else {
+    try session.commitAudio()
+    if !transcribe {
+        try session.createResponse(outputModalities: speakURL != nil ? [.text, .audio] : [.text])
+    }
 }
 
 let endType = transcribe ? "conversation.item.input_audio_transcription.completed" : "response.done"
