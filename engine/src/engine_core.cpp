@@ -170,6 +170,7 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
         flags.cap_chat          = meta->has_cap_chat;
         flags.cap_tts           = meta->has_cap_tts;
         flags.audio_stream      = meta->has_audio_stream;
+        flags.audio_duplex      = meta->has_audio_duplex;
         flags.audio_gen_spk_ref = meta->has_audio_gen_spk_ref;
         flags.output_modalities = meta->model_output_modalities;
         flags.voices            = meta->tts_voices;

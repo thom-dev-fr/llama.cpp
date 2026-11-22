@@ -150,6 +150,16 @@ struct RealtimeEventTests {
         #expect(RealtimeSession.commitEvent(final: true)["type"] as? String == "input_audio_buffer.commit")
     }
 
+    @Test func refusesTheEventsOfATurnInFullDuplex() {
+        #expect(throws: Never.self) { try RealtimeSession.requireTurns("response.create", fullDuplex: false) }
+        #expect {
+            try RealtimeSession.requireTurns("response.create", fullDuplex: true)
+        } throws: { error in
+            guard case LlamaError.invalidRequest(let message) = error else { return false }
+            return message.hasPrefix("response.create:")
+        }
+    }
+
     @Test func toleratesInvalidJSON() {
         let e = RealtimeEvent(json: "{not json")
         #expect(e.type == "")

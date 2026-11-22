@@ -25,6 +25,7 @@ struct runtime_caps {
         bool cap_chat             = false;
         bool cap_tts              = false;
         bool audio_stream         = false;
+        bool audio_duplex         = false;
         bool audio_gen_spk_ref    = false;
         std::vector<std::string> output_modalities;
         std::vector<std::string> voices;
