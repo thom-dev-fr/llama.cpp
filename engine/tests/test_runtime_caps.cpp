@@ -178,6 +178,15 @@ static void test_runtime_sections_audio_models() {
     conv.cap_chat = true;
     doc = runtime_doc(conv);
     EXPECT(doc.at("model_capabilities").at("realtime_conversation").get<bool>());
+    EXPECT(!doc.at("model_capabilities").at("audio_duplex").get<bool>());
+    EXPECT(doc.at("engine_operations").at("realtime").get<bool>());
+
+    // full duplex models hold a conversation without chat, as the /v1/realtime route does
+    runtime_caps::runtime_flags duplex = asr;
+    duplex.audio_duplex = true;
+    doc = runtime_doc(duplex);
+    EXPECT(doc.at("model_capabilities").at("audio_duplex").get<bool>());
+    EXPECT(doc.at("model_capabilities").at("realtime_conversation").get<bool>());
     EXPECT(doc.at("engine_operations").at("realtime").get<bool>());
 }
 
