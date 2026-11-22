@@ -109,7 +109,9 @@ public struct LlamaOpenAICompatibleReasoningEffortMapping: Hashable, Sendable {
     /// value is offered as `.custom(value)`. Values this package does not know
     /// are skipped. A level that is not offered is rejected, see
     /// ``unsupportedLevelDescription(for:)``. Disabled reasoning only writes
-    /// `enable_thinking: false` when the template has a known toggle.
+    /// `enable_thinking: false` when the template has a known toggle or
+    /// renders `none`; then `none` is also written as `reasoning_effort`,
+    /// as llama.cpp does for the OpenAI `reasoning_effort` field.
     ///
     /// When the levels are unknown (`nil`), or when no usable level was
     /// detected, this returns ``openAICompatible``: an empty list does not
@@ -141,9 +143,11 @@ public struct LlamaOpenAICompatibleReasoningEffortMapping: Hashable, Sendable {
         }
         guard !levels.isEmpty else { return .openAICompatible }
 
+        // a template that renders "none" turns thinking off with it
+        let rendersNone = detected.contains(LlamaOpenAICompatibleReasoningEffort.none.rawValue)
         var mapping = LlamaOpenAICompatibleReasoningEffortMapping(levels)
-        mapping.disablesThinkingWhenOff = supportsReasoningToggle == true
-        mapping.writesDisabledEffort = false
+        mapping.disablesThinkingWhenOff = supportsReasoningToggle == true || rendersNone
+        mapping.writesDisabledEffort = rendersNone
         mapping.rejectsUnmappedLevels = true
         return mapping
     }
