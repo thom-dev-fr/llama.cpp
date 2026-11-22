@@ -171,6 +171,9 @@ public struct RuntimeModelCapabilities: Sendable, Hashable, Decodable {
     public var audioSpeakerReference: Bool?
     /// Realtime transcription. On its own it does not mean a voice conversation.
     public var audioStream: Bool?
+    /// Full duplex realtime (e.g. Hibiki): the model speaks while it listens,
+    /// without turns, see ``RealtimeSession/isFullDuplex``.
+    public var audioDuplex: Bool?
     public var realtimeConversation: Bool?
     public var multimodalProjector: Bool?
     /// Predefined voices for ``SpeechRequest/voice`` and the realtime
@@ -186,6 +189,7 @@ public struct RuntimeModelCapabilities: Sendable, Hashable, Decodable {
         case audioGeneration = "audio_generation"
         case audioSpeakerReference = "audio_speaker_reference"
         case audioStream = "audio_stream"
+        case audioDuplex = "audio_duplex"
         case realtimeConversation = "realtime_conversation"
         case multimodalProjector = "multimodal_projector"
         case voices

@@ -303,7 +303,7 @@ bool llama_engine_supports_architecture(const char * architecture);
 // llama_engine_get_capabilities() adds two sections for the loaded config:
 //     "model_capabilities": {     // what the loaded model, projector and build can do
 //       "chat", "input_image", "input_audio", "input_video", "audio_generation",
-//       "audio_speaker_reference", "audio_stream", "realtime_conversation",
+//       "audio_speaker_reference", "audio_stream", "audio_duplex", "realtime_conversation",
 //       "multimodal_projector": bool, "output_modalities": [string],
 //       "voices": [string]        // predefined voices, [] when the model has none
 //     },
@@ -316,7 +316,8 @@ bool llama_engine_supports_architecture(const char * architecture);
 //     }
 // A capability of the model does not mean the engine exposes it: check
 // "engine_operations" before offering a feature. "audio_stream" alone means
-// realtime transcription, not a voice conversation.
+// realtime transcription, not a voice conversation. "audio_duplex" models (e.g.
+// Hibiki) are a realtime conversation without turns, see llama_engine_realtime_open().
 // Unknown keys must be ignored: later versions add sections without changing
 // the existing ones. An absent key means unknown, not false. Effort levels come
 // from template rendering: an empty list does not mean the model cannot reason.
@@ -524,7 +525,9 @@ llama_engine_status llama_engine_speech_stream_next(
 // one wakes a sleeping model. Models with "realtime_conversation" hold a voice
 // conversation; `config_json` {"intent": "transcription"} opens a live
 // transcription session instead, like ?intent=transcription. NULL or "{}" for
-// the default.
+// the default. An "audio_duplex" model speaks while it listens: the first audio
+// opens a response, "response.cancel" ends it; commit, conversation.item.create,
+// response.create and the transcription intent are not used.
 //
 // One session at a time per engine. Opening while a chat completion or another
 // session is in progress, or a chat completion while a session is open, returns

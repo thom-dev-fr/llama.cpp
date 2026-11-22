@@ -40,7 +40,9 @@ json runtime_caps::model_capabilities_section(const runtime_flags & f) {
         { "audio_speaker_reference", f.audio_gen_spk_ref     },
         // realtime transcription; with chat the server holds a voice conversation
         { "audio_stream",            f.audio_stream          },
-        { "realtime_conversation",   f.audio_stream && f.cap_chat },
+        // full duplex (e.g. Hibiki): the model speaks while it listens, there are no turns
+        { "audio_duplex",            f.audio_duplex          },
+        { "realtime_conversation",   f.audio_duplex || (f.audio_stream && f.cap_chat) },
         { "multimodal_projector",    f.has_mtmd              },
         { "voices",                  f.voices                },
     };
