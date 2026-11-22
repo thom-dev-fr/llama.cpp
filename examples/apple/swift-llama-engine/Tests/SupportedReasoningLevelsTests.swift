@@ -195,4 +195,27 @@ struct SupportedReasoningLevelsTests {
         #expect(on["enable_thinking"] == .bool(true))
         #expect(on["reasoning_effort"] == .string("medium"))
     }
+
+    @Test func automaticMappingTurnsThinkingOffWithNone() {
+        guard #available(iOS 27.0, macOS 27.0, *) else { return }
+
+        let mapping = LlamaOpenAICompatibleReasoningEffortMapping.automatic(
+            reasoningEffortLevels: ["none", "low", "high"],
+            supportsReasoningToggle: nil
+        )
+        #expect(mapping.supportedReasoningLevels == [.light, .deep])
+        guard case .object(let off) = mapping.applying(nil, to: [:])["chat_template_kwargs"] else {
+            Issue.record("chat_template_kwargs was not an object")
+            return
+        }
+        #expect(off["enable_thinking"] == .bool(false))
+        #expect(off["reasoning_effort"] == .string("none"))
+
+        guard case .object(let on) = mapping.applying(.deep, to: [:])["chat_template_kwargs"] else {
+            Issue.record("chat_template_kwargs was not an object")
+            return
+        }
+        #expect(on["enable_thinking"] == .bool(true))
+        #expect(on["reasoning_effort"] == .string("high"))
+    }
 }
