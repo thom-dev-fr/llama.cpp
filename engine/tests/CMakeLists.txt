@@ -52,9 +52,10 @@ if (LLAMA_ENGINE_TEST_MODEL)
     set(LLAMA_ENGINE_CAPI_MODEL "${LLAMA_ENGINE_TEST_MODEL}")
 else()
     # same fixture as tests/CMakeLists.txt
-    set(LLAMA_ENGINE_CAPI_MODEL_NAME "tinyllamas/stories15M-q4_0.gguf")
+    set(LLAMA_ENGINE_CAPI_MODEL_NAME "stories15M-q4_0.gguf")
     set(LLAMA_ENGINE_CAPI_MODEL      "${CMAKE_BINARY_DIR}/${LLAMA_ENGINE_CAPI_MODEL_NAME}")
     add_test(NAME llama-engine-download-model COMMAND ${CMAKE_COMMAND}
+        -DREPO=ggml-org-dev/stories15M
         -DDEST=${LLAMA_ENGINE_CAPI_MODEL}
         -DNAME=${LLAMA_ENGINE_CAPI_MODEL_NAME}
         -DHASH=SHA256=66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739
