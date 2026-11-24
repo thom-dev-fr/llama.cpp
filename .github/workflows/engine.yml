@@ -37,7 +37,8 @@ concurrency:
 
 env:
   # same fixture and hash as tests/CMakeLists.txt
-  ENGINE_TEST_MODEL_NAME: tinyllamas/stories15M-q4_0.gguf
+  ENGINE_TEST_MODEL_REPO: ggml-org-dev/stories15M
+  ENGINE_TEST_MODEL_NAME: stories15M-q4_0.gguf
   ENGINE_TEST_MODEL_SHA256: 66967fbece6dbe97886593fdbb73589584927e29119ec31f08090732d1861739
   # Xcode with the SDK that ships the Foundation Models APIs used by the package
   ENGINE_XCODE: /Applications/Xcode_27.1.app
@@ -55,12 +56,12 @@ jobs:
         uses: actions/cache@v5
         with:
           path: models-cache
-          key: engine-model-${{ env.ENGINE_TEST_MODEL_SHA256 }}
+          key: engine-model-${{ env.ENGINE_TEST_MODEL_NAME }}-${{ env.ENGINE_TEST_MODEL_SHA256 }}
 
       - name: Download test model
         if: steps.model_cache.outputs.cache-hit != 'true'
         run: |
-          cmake -DDEST="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}" -DNAME="${ENGINE_TEST_MODEL_NAME}" \
+          cmake -DREPO="${ENGINE_TEST_MODEL_REPO}" -DDEST="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}" -DNAME="${ENGINE_TEST_MODEL_NAME}" \
                 -DHASH="SHA256=${ENGINE_TEST_MODEL_SHA256}" -P cmake/download-models.cmake
 
       - name: Build
@@ -77,7 +78,7 @@ jobs:
             -DLLAMA_BUILD_ENGINE=ON \
             -DLLAMA_BUILD_ENGINE_TESTS=ON \
             -DLLAMA_ENGINE_TEST_MODEL="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}"
-          cmake --build build --config Release -j $(nproc) --target test-llama-engine-pure test-llama-engine-capi
+          cmake --build build --config Release -j $(nproc) --target test-llama-engine-pure test-llama-engine-capi test-llama-engine-memory test-llama-engine-realtime
 
       - name: Test
         run: |
@@ -115,12 +116,12 @@ jobs:
         uses: actions/cache@v5
         with:
           path: models-cache
-          key: engine-model-${{ env.ENGINE_TEST_MODEL_SHA256 }}
+          key: engine-model-${{ env.ENGINE_TEST_MODEL_NAME }}-${{ env.ENGINE_TEST_MODEL_SHA256 }}
 
       - name: Download test model
         if: steps.model_cache.outputs.cache-hit != 'true'
         run: |
-          cmake -DDEST="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}" -DNAME="${ENGINE_TEST_MODEL_NAME}" \
+          cmake -DREPO="${ENGINE_TEST_MODEL_REPO}" -DDEST="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}" -DNAME="${ENGINE_TEST_MODEL_NAME}" \
                 -DHASH="SHA256=${ENGINE_TEST_MODEL_SHA256}" -P cmake/download-models.cmake
 
       - name: Build engine tests
@@ -138,7 +139,7 @@ jobs:
             -DLLAMA_BUILD_ENGINE_TESTS=ON \
             -DGGML_METAL=ON \
             -DLLAMA_ENGINE_TEST_MODEL="$PWD/models-cache/${ENGINE_TEST_MODEL_NAME}"
-          cmake --build build --config Release -j $(sysctl -n hw.logicalcpu) --target test-llama-engine-pure test-llama-engine-capi
+          cmake --build build --config Release -j $(sysctl -n hw.logicalcpu) --target test-llama-engine-pure test-llama-engine-capi test-llama-engine-memory test-llama-engine-realtime
 
       - name: Test engine (CPU + Metal)
         run: |
