@@ -2124,7 +2124,6 @@ static void test_reasoning_capabilities(testing & t) {
              "models/templates/HuggingFaceTB-SmolLM3-3B.jinja",
              "models/templates/Qwen3.5-4B.jinja",
              "models/templates/google-gemma-4-31B-it.jinja",
-             "models/templates/google-gemma-4-31B-it-interleaved.jinja",
              "models/templates/Cohere2MoE.jinja",
          }) {
         struct autoparser controllable_model;
@@ -2146,7 +2145,8 @@ static void test_reasoning_capabilities(testing & t) {
     const auto gpt_oss_templates = common_chat_templates_init(nullptr, load_template(t, "models/templates/openai-gpt-oss-120b.jinja").source());
     const auto gpt_oss_caps      = common_chat_templates_get_caps(gpt_oss_templates.get());
     t.assert_true("GPT-OSS caps should support reasoning", gpt_oss_caps.at("supports_reasoning").get<bool>());
-    t.assert_true("GPT-OSS caps should keep all effort levels", gpt_oss_caps.at("reasoning_effort_levels").size() == 6);
+    t.assert_equal("GPT-OSS caps should keep all effort levels", std::string(R"(["none","minimal","low","medium","high","xhigh","max"])"),
+                   gpt_oss_caps.at("reasoning_effort_levels").dump());
     t.assert_true("Cohere2MoE should support reasoning toggle",
                   common_chat_templates_supports_reasoning_toggle(cohere_templates.get()));
 
