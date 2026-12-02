@@ -158,6 +158,65 @@ static void test_drain_deadline_forgets_leftover_handles() {
     EXPECT(elapsed <= std::chrono::seconds(4));
 }
 
+static void test_drain_deadline_keeps_leftover_requests() {
+    CASE("preempt_all_and_drain keeps a request that outlives the deadline");
+    inflight_registry registry;
+    active_request r;
+    auto g = registry.track_request(&r);
+
+    registry.preempt_all_and_drain([](stream_handle *){});
+
+    EXPECT_EQ(r.cancelled.load(), true);
+    EXPECT_EQ(registry.request_count(), (size_t) 1);
+}
+
+static void test_stream_call_guard_counts() {
+    CASE("stream_call_guard counts the stream calls, move keeps one count");
+    inflight_registry registry;
+    {
+        auto g1 = registry.track_stream_call();
+        EXPECT_EQ(registry.stream_call_count(), (size_t) 1);
+        auto g2 = std::move(g1);
+        EXPECT_EQ(registry.stream_call_count(), (size_t) 1);
+        g1 = registry.track_stream_call();
+        EXPECT_EQ(registry.stream_call_count(), (size_t) 2);
+    }
+    EXPECT_EQ(registry.stream_call_count(), (size_t) 0);
+}
+
+static void test_wait_upstream_idle_returns_when_idle() {
+    CASE("wait_upstream_idle returns at once when nothing runs upstream, open streams do not count");
+    inflight_registry registry;
+    stream_handle s;
+    registry.add_stream(&s);
+    registry.wait_upstream_idle();
+    EXPECT_EQ(registry.stream_count(), (size_t) 1);
+    registry.remove_stream(&s);
+}
+
+static void test_wait_upstream_idle_waits_for_calls() {
+    CASE("wait_upstream_idle waits for the tracked requests and stream calls");
+    inflight_registry registry;
+    active_request r;
+    auto g_req  = registry.track_request(&r);
+    auto g_call = registry.track_stream_call();
+
+    std::atomic<bool> released{false};
+    std::thread releaser([&]() {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        g_req = inflight_registry::request_guard{};
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        released.store(true);
+        g_call = inflight_registry::stream_call_guard{};
+    });
+
+    registry.wait_upstream_idle();
+    EXPECT_EQ(released.load(), true);
+    EXPECT_EQ(registry.request_count(), (size_t) 0);
+    EXPECT_EQ(registry.stream_call_count(), (size_t) 0);
+    releaser.join();
+}
+
 void run_inflight_registry_tests() {
     std::fprintf(stderr, "InflightRegistry:\n");
     test_request_guard_unregisters_on_scope_exit();
@@ -167,4 +226,8 @@ void run_inflight_registry_tests() {
     test_drain_calls_preempt_for_each_stream();
     test_drain_marks_requests_cancelled();
     test_drain_deadline_forgets_leftover_handles();
+    test_drain_deadline_keeps_leftover_requests();
+    test_stream_call_guard_counts();
+    test_wait_upstream_idle_returns_when_idle();
+    test_wait_upstream_idle_waits_for_calls();
 }

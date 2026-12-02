@@ -268,6 +268,9 @@ static llama_engine_status open_registered_stream_impl(
 
     stream_handle * raw = handle.get();
 
+    // declared before `response`: the teardown waits for it while upstream objects live here
+    auto upstream_call = registry.track_stream_call();
+
     server_http_res_ptr response;
     try {
         response = handler(*handle->request);
@@ -519,6 +522,10 @@ llama_engine_status chat_route_adapter::stream_next(stream_handle * s,
             out_done = true;
             s->response.reset();
             s->request.reset();
+            // a cancelled stream can end with the "server is shutting down" error of server_context::terminate()
+            if (s->cancelled.load()) {
+                return LLAMA_ENGINE_ERR_CANCELLED;
+            }
             set_error(error_message_from_json(out_chunk, "inference error"));
             return LLAMA_ENGINE_ERR_INFERENCE;
         }
@@ -539,6 +546,9 @@ llama_engine_status chat_route_adapter::stream_next(stream_handle * s,
         out_chunk = std::move(s->single_shot_data);
         out_done = true;
         if (s->single_shot_status >= 400) {
+            if (s->cancelled.load()) {
+                return LLAMA_ENGINE_ERR_CANCELLED;
+            }
             set_error(error_message_from_json(out_chunk, "inference error"));
             return LLAMA_ENGINE_ERR_INFERENCE;
         }
