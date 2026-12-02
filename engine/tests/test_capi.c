@@ -164,6 +164,33 @@ static void test_stream_cancel(llama_engine_t * engine) {
     llama_engine_stream_close(stream);
 }
 
+static void test_pause_open_stream(llama_engine_t * engine) {
+    fprintf(stderr, "  * pause with an open stream, the stream ends with CANCELLED\n");
+    llama_engine_stream_t * stream = NULL;
+    EXPECT_STATUS(llama_engine_chat_completion_stream(engine, k_stream_request, &stream), LLAMA_ENGINE_OK);
+    if (!stream) return;
+
+    char * chunk = NULL;
+    bool   done  = false;
+    EXPECT_STATUS(llama_engine_stream_next(stream, &chunk, &done), LLAMA_ENGINE_OK);
+    llama_engine_free_string(chunk);
+
+    EXPECT_STATUS(llama_engine_pause(engine), LLAMA_ENGINE_OK);
+    EXPECT(llama_engine_get_state(engine) == LLAMA_ENGINE_STATE_PAUSED);
+
+    chunk = NULL;
+    done  = false;
+    EXPECT_STATUS(llama_engine_stream_next(stream, &chunk, &done), LLAMA_ENGINE_ERR_CANCELLED);
+    EXPECT(done);
+    llama_engine_free_string(chunk);
+    llama_engine_stream_close(stream);
+
+    char * out = NULL;
+    EXPECT_STATUS(llama_engine_chat_completion(engine, k_chat_request, &out), LLAMA_ENGINE_OK);
+    EXPECT(llama_engine_get_state(engine) == LLAMA_ENGINE_STATE_READY);
+    llama_engine_free_string(out);
+}
+
 static bool caps_contain(llama_engine_t * engine, const char * needle) {
     char * json = NULL;
     llama_engine_status st = llama_engine_get_capabilities(engine, &json);
@@ -367,6 +394,7 @@ int main(int argc, char ** argv) {
     test_completion(engine);
     test_stream(engine);
     test_stream_cancel(engine);
+    test_pause_open_stream(engine);
     test_measure_memory(engine, &cfg);
     test_pause_resume(engine);
     test_unload(engine, &cfg);
