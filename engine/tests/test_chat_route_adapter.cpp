@@ -44,6 +44,31 @@ void run_chat_route_adapter_tests() {
         EXPECT(chunk.empty());
     }
 
+    CASE("an error payload of a stream cancelled during next() ends with CANCELLED");
+    {
+        const std::string shutdown_error = "data: {\"error\":{\"code\":503,\"message\":\"server is shutting down\",\"type\":\"unavailable_error\"}}\n\n";
+        auto stream = std::make_unique<stream_handle>();
+        auto response = std::make_unique<server_http_res>();
+        stream_handle * raw = stream.get();
+        response->next = [raw, shutdown_error](std::string & out) {
+            raw->cancelled.store(true);
+            out = shutdown_error;
+            return false;
+        };
+        stream->response = std::move(response);
+        std::string chunk;
+        bool done = false;
+        std::string error;
+
+        EXPECT_EQ(chat_route_adapter::stream_next(stream.get(), chunk, done, [&](std::string e) { error = std::move(e); }), LLAMA_ENGINE_ERR_CANCELLED);
+        EXPECT(done);
+        EXPECT(error.empty());
+
+        auto not_cancelled = make_stream({shutdown_error});
+        EXPECT_EQ(chat_route_adapter::stream_next(not_cancelled.get(), chunk, done, [&](std::string e) { error = std::move(e); }), LLAMA_ENGINE_ERR_INFERENCE);
+        EXPECT_EQ(error, std::string("server is shutting down"));
+    }
+
     CASE("SSE ping-only final frame completes without yielding a chunk");
     {
         auto stream = make_stream({":\n\n"});

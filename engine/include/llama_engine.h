@@ -108,6 +108,8 @@ llama_engine_status llama_engine_unload(llama_engine_t * engine);
 // while retaining the configuration so a later llama_engine_resume() can
 // restore it. Thread-safe and may be called concurrently from another thread:
 //   - from READY:     transitions through PAUSING and tears down synchronously.
+//                     In-flight requests and open streams end with
+//                     LLAMA_ENGINE_ERR_CANCELLED, unload() does the same.
 //   - from LOADING:   preempts the in-flight load via the llama.cpp model
 //                     load progress callback. The call blocks until the
 //                     loading thread observes the cancellation; the concurrent
