@@ -221,6 +221,7 @@ void engine_core::teardown_locked(std::unique_lock<std::mutex> & lock, const cha
     lock.lock();
 
     if (ctx) {
+        // also wakes the upstream readers still waiting for a result, with an error
         ctx->terminate();
         lock.unlock();
         if (loop_thread.joinable()) {
@@ -231,6 +232,8 @@ void engine_core::teardown_locked(std::unique_lock<std::mutex> & lock, const cha
             }
             loop_thread.join();
         }
+        // a request or stream open that outlived the drain deadline still uses ctx
+        registry.wait_upstream_idle();
         lock.lock();
         routes.reset();
         meta.reset();

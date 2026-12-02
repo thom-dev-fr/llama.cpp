@@ -68,6 +68,25 @@ public:
     };
     request_guard track_request(active_request * r);
 
+    // RAII: a stream call that runs upstream route code (opening a stream).
+    // `wait_upstream_idle()` waits for it, like for a tracked request.
+    class stream_call_guard {
+    public:
+        stream_call_guard() noexcept = default;
+        ~stream_call_guard();
+        stream_call_guard(stream_call_guard && other) noexcept;
+        stream_call_guard & operator=(stream_call_guard && other) noexcept;
+        stream_call_guard(const stream_call_guard &)             = delete;
+        stream_call_guard & operator=(const stream_call_guard &) = delete;
+
+    private:
+        friend class inflight_registry;
+        explicit stream_call_guard(inflight_registry * registry) noexcept : registry_(registry) {}
+
+        inflight_registry * registry_ = nullptr;
+    };
+    stream_call_guard track_stream_call();
+
     // Drain protocol. Called by **Engine Core** during pause / unload before
     // `ctx` and `routes` are destroyed.
     //
@@ -75,25 +94,34 @@ public:
     // expected to release the upstream response so any in-flight
     // `stream_next` blocked on it can unwind). Sets `cancelled = true` on
     // every tracked `active_request`. Then waits up to `kDrainDeadline` for
-    // both sets to empty. After the deadline, leftover handles are forgotten:
-    // the registry no longer references them, callers retain ownership and
-    // their next interaction will observe a cancelled state.
+    // both sets to empty. After the deadline, leftover stream handles are
+    // forgotten: callers retain ownership and their next interaction will
+    // observe a cancelled state. Leftover requests stay tracked, their call
+    // still runs upstream code.
     void preempt_all_and_drain(
         const std::function<void(stream_handle *)> & preempt_stream);
+
+    // Waits, with no deadline, until no tracked request and no stream call
+    // runs upstream code. Call it after `server_context::terminate()`: the
+    // upstream readers then return at once with an error.
+    void wait_upstream_idle();
 
     // Snapshot accessors for tests / diagnostics.
     size_t stream_count()  const;
     size_t request_count() const;
+    size_t stream_call_count() const;
 
     static constexpr auto kDrainDeadline = std::chrono::seconds(2);
 
 private:
     void erase_request_(active_request * r);
+    void end_stream_call_();
 
     mutable std::mutex         mtx_;
     std::condition_variable    cv_drain_;
     std::set<stream_handle *>  streams_;
     std::set<active_request *> requests_;
+    size_t                     n_stream_calls_ = 0;
 };
 
 } // namespace llama_engine

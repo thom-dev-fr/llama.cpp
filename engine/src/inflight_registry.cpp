@@ -65,6 +65,43 @@ inflight_registry::request_guard::operator=(request_guard && other) noexcept {
     return *this;
 }
 
+inflight_registry::stream_call_guard inflight_registry::track_stream_call() {
+    std::lock_guard<std::mutex> lock(mtx_);
+    n_stream_calls_++;
+    return stream_call_guard{this};
+}
+
+void inflight_registry::end_stream_call_() {
+    {
+        std::lock_guard<std::mutex> lock(mtx_);
+        n_stream_calls_--;
+    }
+    cv_drain_.notify_all();
+}
+
+inflight_registry::stream_call_guard::~stream_call_guard() {
+    if (registry_) {
+        registry_->end_stream_call_();
+    }
+}
+
+inflight_registry::stream_call_guard::stream_call_guard(stream_call_guard && other) noexcept
+    : registry_(other.registry_) {
+    other.registry_ = nullptr;
+}
+
+inflight_registry::stream_call_guard &
+inflight_registry::stream_call_guard::operator=(stream_call_guard && other) noexcept {
+    if (this != &other) {
+        if (registry_) {
+            registry_->end_stream_call_();
+        }
+        registry_       = other.registry_;
+        other.registry_ = nullptr;
+    }
+    return *this;
+}
+
 void inflight_registry::preempt_all_and_drain(
     const std::function<void(stream_handle *)> & preempt_stream)
 {
@@ -90,10 +127,22 @@ void inflight_registry::preempt_all_and_drain(
     cv_drain_.wait_for(lock, kDrainDeadline, [&]() {
         return streams_.empty() && requests_.empty();
     });
-    // After the deadline, forget any leftover handles. Callers still own
+    // After the deadline, forget any leftover stream handles. Callers still own
     // them; subsequent calls will observe the cancelled flag and unwind.
+    // Leftover requests are kept for wait_upstream_idle().
     streams_.clear();
-    requests_.clear();
+}
+
+void inflight_registry::wait_upstream_idle() {
+    std::unique_lock<std::mutex> lock(mtx_);
+    cv_drain_.wait(lock, [&]() {
+        return requests_.empty() && n_stream_calls_ == 0;
+    });
+}
+
+size_t inflight_registry::stream_call_count() const {
+    std::lock_guard<std::mutex> lock(mtx_);
+    return n_stream_calls_;
 }
 
 size_t inflight_registry::stream_count() const {
