@@ -9,7 +9,6 @@
 #include "server-context.h"
 
 #include <atomic>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -133,7 +132,6 @@ private:
     std::unique_ptr<server_context>        ctx;
     std::shared_ptr<server_routes>         routes;
     std::thread                            loop_thread;
-    std::future<void>                      loop_done;
     std::unique_ptr<server_context_meta>   meta;
     std::string                            caps_json;
     // the realtime session, its worker may still use ctx: joined before ctx goes

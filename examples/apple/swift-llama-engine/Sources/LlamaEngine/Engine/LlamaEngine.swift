@@ -277,6 +277,7 @@ public final class LlamaEngine: @unchecked Sendable {
     /// Converts model token IDs back into text.
     ///
     /// The engine must have a model loaded before detokenization can succeed.
+    /// Throws ``LlamaError/invalidArgument(_:)`` when the text is over `Int32.max` bytes.
     ///
     /// - Parameter tokens: The token IDs to decode.
     /// - Returns: The decoded text.
