@@ -2,9 +2,11 @@
 
 #include "engine_lifecycle.hpp"
 #include "llama_engine.h"
+#include "server-context.h"
 
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <mutex>
 #include <thread>
 
@@ -138,6 +140,26 @@ static void test_pause_during_load_unblocks_after_terminal() {
     EXPECT_EQ((int) lc.state(), (int) LLAMA_ENGINE_STATE_PAUSED);
 }
 
+// engine_core::teardown_locked() sends terminate() once, maybe before the loop thread runs
+static void test_terminate_before_start_loop() {
+    CASE("server_context: a terminate() sent before start_loop() ends the loop");
+    server_context ctx;
+    ctx.terminate();
+
+    std::promise<void> loop_exit;
+    auto loop_done = loop_exit.get_future();
+    std::thread loop([&ctx, &loop_exit]() {
+        ctx.start_loop();
+        loop_exit.set_value();
+    });
+    const bool ended = loop_done.wait_for(std::chrono::seconds(5)) == std::future_status::ready;
+    EXPECT(ended);
+    if (!ended) {
+        ctx.terminate(); // do not hang the suite
+    }
+    loop.join();
+}
+
 void run_engine_lifecycle_tests() {
     std::fprintf(stderr, "EngineLifecycle:\n");
     test_initial_state_is_unloaded();
@@ -147,4 +169,5 @@ void run_engine_lifecycle_tests() {
     test_request_pause_aborts_progress_callback();
     test_progress_hook_thunk();
     test_pause_during_load_unblocks_after_terminal();
+    test_terminate_before_start_loop();
 }

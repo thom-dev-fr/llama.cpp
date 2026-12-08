@@ -419,6 +419,8 @@ void llama_engine_free_tokens(int32_t * tokens);
 
 // On success, *out_text points to a heap-allocated NUL-terminated string.
 // Caller must free with llama_engine_free_string().
+// Returns LLAMA_ENGINE_ERR_INVALID_ARG when n_tokens is over INT32_MAX or the
+// text is over INT32_MAX bytes.
 llama_engine_status llama_engine_detokenize(
     llama_engine_t * engine,
     const int32_t  * tokens,

@@ -9,7 +9,6 @@
 #include "ggml-backend.h"
 
 #include <algorithm>
-#include <chrono>
 #include <functional>
 #include <stdexcept>
 #include <utility>
@@ -182,10 +181,6 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
 
     // pause() may have arrived during the gap between load_model() returning
     // success and loop_thread spawning. If so, tear down what we just wired.
-    // This must happen BEFORE loop_thread is created: server_queue::start_loop
-    // unconditionally sets `running = true` at entry, so a terminate() raised
-    // before the thread actually runs would be silently overwritten and the
-    // join() in teardown_locked() would hang forever.
     if (pause_won) {
         lifecycle.enter_pausing();
         teardown_locked(lock, "engine paused");
@@ -194,12 +189,7 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
         return LLAMA_ENGINE_ERR_CANCELLED;
     }
 
-    std::promise<void> loop_exit;
-    loop_done   = loop_exit.get_future();
-    loop_thread = std::thread([this, loop_exit = std::move(loop_exit)]() mutable {
-        ctx->start_loop();
-        loop_exit.set_value();
-    });
+    loop_thread = std::thread([this]() { ctx->start_loop(); });
 
     lifecycle.complete_load_success();
     return LLAMA_ENGINE_OK;
@@ -224,12 +214,8 @@ void engine_core::teardown_locked(std::unique_lock<std::mutex> & lock, const cha
         // also wakes the upstream readers still waiting for a result, with an error
         ctx->terminate();
         lock.unlock();
+        // start_loop() keeps a terminate() sent before it runs, one call is enough
         if (loop_thread.joinable()) {
-            // start_loop() sets running = true on entry, so a terminate() sent
-            // before the loop thread got there is lost: repeat it until the loop exits
-            while (loop_done.wait_for(std::chrono::milliseconds(50)) == std::future_status::timeout) {
-                ctx->terminate();
-            }
             loop_thread.join();
         }
         // a request or stream open that outlived the drain deadline still uses ctx
@@ -361,6 +347,10 @@ llama_engine_status engine_core::detokenize(const std::vector<int32_t> & tokens,
     try {
         std::vector<llama_token> toks(tokens.begin(), tokens.end());
         out = common_detokenize(vocab, toks, /*special=*/true);
+    } catch (const std::runtime_error & e) {
+        // common_detokenize throws it when the text is larger than INT32_MAX bytes
+        set_error(e.what());
+        return LLAMA_ENGINE_ERR_INVALID_ARG;
     } catch (const std::exception & e) {
         set_error(e.what());
         return LLAMA_ENGINE_ERR_INTERNAL;
