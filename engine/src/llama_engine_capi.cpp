@@ -6,6 +6,7 @@
 #include "log.h"
 #include "src/llama-ext.h" // staging API: llama_arch_from_string
 
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
@@ -263,6 +264,8 @@ extern "C" llama_engine_status llama_engine_detokenize(
 {
     if (!engine || (!tokens && n_tokens > 0) || !out_text) return LLAMA_ENGINE_ERR_INVALID_ARG;
     *out_text = nullptr;
+    // llama_detokenize() takes an int32_t count
+    if (n_tokens > (size_t) INT32_MAX) return LLAMA_ENGINE_ERR_INVALID_ARG;
 
     std::vector<int32_t> toks(tokens, tokens + n_tokens);
     std::string out;
