@@ -80,6 +80,113 @@ struct ModelInfoTests {
         #expect(estimate.warnings.contains { $0.contains("block_count is missing") })
     }
 
+    private static let mib: UInt64 = 1024 * 1024
+
+    private static func moeInfo() -> ModelInfo {
+        ModelInfo(metadata: GGUFFileInfo(
+            blockCount: 4,
+            embeddingLength: 128,
+            contextLength: 1024,
+            attentionHeadCount: 4,
+            attentionHeadCountKV: 2,
+            attentionKeyLength: 32,
+            attentionValueLength: 32,
+            expertCount: 8,
+            expertUsedCount: 2,
+            expertTensorBytes: 800 * mib,
+            fileSize: 1000 * mib
+        ))
+    }
+
+    private static func moeConfig(_ extraJSON: String?, useMMap: Bool = true) -> ModelConfig {
+        ModelConfig(modelPath: URL(fileURLWithPath: "/tmp/model.gguf"),
+                    contextSize: 1024,
+                    useMMap: useMMap,
+                    extraJSON: extraJSON)
+    }
+
+    @Test func readsMoESettingsFromExtraJSON() {
+        let parameters = MemoryEstimateParameters(config: Self.moeConfig(
+            #"{"mtp": {"n_max": 5}, "moe": {"cpu_moe": true, "n_cpu_moe": 2, "cache_mib": 100}}"#,
+            useMMap: false
+        ))
+
+        #expect(parameters.mtpDraftNMax == 5)
+        #expect(parameters.cpuMoE)
+        #expect(parameters.nCPUMoE == 2)
+        #expect(parameters.moeCacheMiB == 100)
+        #expect(!parameters.useMMap)
+    }
+
+    @Test func excludesMmappedHostExpertsAndAddsTheMoECache() {
+        let estimate = Self.moeInfo().estimatedMemoryUsage(
+            config: Self.moeConfig(#"{"moe": {"cpu_moe": true, "cache_mib": 100}}"#)
+        )
+
+        #expect(estimate.hostExpertBytes == 800 * Self.mib)
+        #expect(estimate.modelBytes == 200 * Self.mib)
+        #expect(estimate.moeCacheBytes == 100 * Self.mib)
+        #expect(estimate.persistentBytes == estimate.modelBytes + estimate.kvCacheBytes + estimate.moeCacheBytes)
+    }
+
+    @Test func countsTheHostExpertsOfTheFirstLayers() {
+        let estimate = Self.moeInfo().estimatedMemoryUsage(
+            config: Self.moeConfig(#"{"moe": {"n_cpu_moe": 1, "cache_mib": 1000}}"#)
+        )
+
+        #expect(estimate.hostExpertBytes == 200 * Self.mib)
+        #expect(estimate.modelBytes == 800 * Self.mib)
+        #expect(estimate.moeCacheBytes == 200 * Self.mib)
+        #expect(estimate.confidence == .medium)
+    }
+
+    @Test func keepsTheHostExpertsInRAMWithoutMmap() {
+        let estimate = Self.moeInfo().estimatedMemoryUsage(
+            config: Self.moeConfig(#"{"moe": {"cpu_moe": true, "cache_mib": 100}}"#, useMMap: false)
+        )
+
+        #expect(estimate.hostExpertBytes == 0)
+        #expect(estimate.modelBytes == 1000 * Self.mib)
+        #expect(estimate.moeCacheBytes == 100 * Self.mib)
+    }
+
+    @Test func warnsAboutAMoECacheThatCannotWork() {
+        let dense = ModelInfo(metadata: GGUFFileInfo(blockCount: 4, embeddingLength: 128, contextLength: 1024,
+                                                attentionHeadCount: 4, attentionHeadCountKV: 2,
+                                                attentionKeyLength: 32, attentionValueLength: 32,
+                                                fileSize: 1000 * Self.mib))
+        let denseEstimate = dense.estimatedMemoryUsage(config: Self.moeConfig(#"{"moe": {"cache_mib": 100}}"#))
+        #expect(denseEstimate.moeCacheBytes == 0)
+        #expect(denseEstimate.confidence == .low)
+        #expect(denseEstimate.warnings.contains { $0.contains("not a MoE model") })
+
+        let deviceExperts = Self.moeInfo().estimatedMemoryUsage(config: Self.moeConfig(#"{"moe": {"cache_mib": 100}}"#))
+        #expect(deviceExperts.moeCacheBytes == 0)
+        #expect(deviceExperts.modelBytes == 1000 * Self.mib)
+        #expect(deviceExperts.warnings.contains { $0.contains("MoE cache is disabled") })
+    }
+
+    @Test func decodesAMemoryEstimateWithoutMoEFields() throws {
+        let estimate = MemoryEstimate(modelBytes: 1, projectorBytes: 2, kvCacheBytes: 3, mtpBytes: 4,
+                                      runtimeOverheadBytes: 5, effectiveContextSize: 6,
+                                      confidence: .high, warnings: [])
+        var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(estimate)) as? [String: Any])
+        object["hostExpertBytes"] = nil
+        object["moeCacheBytes"] = nil
+
+        let decoded = try JSONDecoder().decode(MemoryEstimate.self, from: JSONSerialization.data(withJSONObject: object))
+
+        #expect(decoded == estimate)
+    }
+
+    @Test func decodesMemoryEstimateParametersWithoutMoEFields() throws {
+        let data = Data(#"{"contextSize": 0, "parallelSlots": 1, "kvCacheType": 1, "includeProjector": false, "flashAttention": false, "enableMTP": false, "mtpDraftNMax": 3}"#.utf8)
+
+        let decoded = try JSONDecoder().decode(MemoryEstimateParameters.self, from: data)
+
+        #expect(decoded == MemoryEstimateParameters(contextSize: 0, kvCacheType: .f16, includeProjector: false))
+    }
+
     @Test func decodesEngineCapabilitiesDocument() throws {
         let json = #"""
         {
