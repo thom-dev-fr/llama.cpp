@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <sys/stat.h>
@@ -253,6 +254,18 @@ static void fill_gguf_metadata(const gguf_context * ctx,
     fill_arch_u32(ctx, arch, ".attention.value_length_swa", ".attention.value_length_swa", out.has_attention_value_length_swa, out.attention_value_length_swa);
     fill_arch_u32(ctx, arch, ".nextn_predict_layers",       ".nextn_predict_layers",       out.has_nextn_predict_layers,       out.nextn_predict_layers);
     fill_arch_u32(ctx, arch, ".attention.shared_kv_layers", ".attention.shared_kv_layers", out.has_attention_shared_kv_layers, out.attention_shared_kv_layers);
+    fill_arch_u32(ctx, arch, ".expert_count",               ".expert_count",               out.has_expert_count,               out.expert_count);
+    fill_arch_u32(ctx, arch, ".expert_used_count",          ".expert_used_count",          out.has_expert_used_count,          out.expert_used_count);
+
+    // The expert tensors that --cpu-moe keeps on the host: what the MoE
+    // cache streams.
+    static const std::regex exps_regex(LLM_FFN_EXPS_REGEX);
+    const int64_t n_tensors = gguf_get_n_tensors(ctx);
+    for (int64_t i = 0; i < n_tensors; ++i) {
+        if (std::regex_search(gguf_get_tensor_name(ctx, i), exps_regex)) {
+            out.expert_tensor_bytes += (uint64_t) gguf_get_tensor_size(ctx, i);
+        }
+    }
 
     uint32_t ftype = 0;
     if (gguf_get_u32(ctx, "general.file_type", ftype)) {

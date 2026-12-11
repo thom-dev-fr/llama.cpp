@@ -69,6 +69,11 @@ public struct ModelConfig: Sendable, Hashable {
     public var mtpDraftModelPath: URL?     = nil
     /// Escape hatch: JSON object merged into the underlying common_params.
     /// Only a whitelist of keys is honoured (see ParamsTranslator::apply_extra_json).
+    /// MoE expert placement and cache (see docs/moe-cache.md), e.g.
+    /// `{"moe": {"cpu_moe": true, "cache_mib": 1500, "cache_cpu_share": 0.25}}`.
+    /// Keys: `cpu_moe`, `n_cpu_moe`, `cache_mib`, `cache_cpu_share`.
+    /// Set `moe` only for a MoE model (`GGUFFileInfo.isMixtureOfExperts`):
+    /// with `cache_mib > 0`, the load fails for a dense model or without a GPU.
     public var extraJSON: String?          = nil
 
     public init(

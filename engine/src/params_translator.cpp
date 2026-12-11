@@ -86,6 +86,50 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
         if (mtp.contains("p_min"))   params.speculative.draft.p_min   = mtp.at("p_min").get<float>();
         if (mtp.contains("p_split")) params.speculative.draft.p_split = mtp.at("p_split").get<float>();
     }
+
+    // MoE expert placement and cache, like --cpu-moe / --n-cpu-moe /
+    // --moe-cache-mib / --moe-cache-cpu-share. With the experts kept in host
+    // memory (mmap'd), the MoE cache keeps the most used ones on the device
+    // and reads the others from the model file when the model does not fit
+    // in RAM (see docs/moe-cache.md).
+    if (extra.contains("moe") && extra.at("moe").is_object()) {
+        const auto & moe = extra.at("moe");
+        if (moe.contains("cpu_moe") && moe.at("cpu_moe").get<bool>()) {
+            params.tensor_buft_overrides.push_back(llm_ffn_exps_cpu_override());
+        } else if (moe.contains("n_cpu_moe")) {
+            const int32_t n = moe.at("n_cpu_moe").get<int32_t>();
+            if (n < 0) {
+                throw std::invalid_argument("extra_json: moe.n_cpu_moe must be >= 0");
+            }
+            llm_add_n_cpu_ffn_overrides(n, LLM_FFN_EXPS_REGEX, params.tensor_buft_overrides);
+        }
+        if (moe.contains("cache_mib")) {
+            const int64_t mib = moe.at("cache_mib").get<int64_t>();
+            if (mib < 0) {
+                throw std::invalid_argument("extra_json: moe.cache_mib must be >= 0");
+            }
+            params.moe_cache_size = (size_t) mib*1024*1024;
+        }
+        if (moe.contains("cache_cpu_share")) {
+            const float share = moe.at("cache_cpu_share").get<float>();
+            if (share < 0.0f || share > 1.0f) {
+                throw std::invalid_argument("extra_json: moe.cache_cpu_share must be in [0, 1]");
+            }
+            params.moe_cache_cpu_share = share;
+        }
+    }
+
+    // The overrides must end with an empty pattern (see common_model_params_to_llama).
+    // Pad up to the maximum, like common_params_parse.
+    if (!params.tensor_buft_overrides.empty()) {
+        const size_t ntbo = llama_max_tensor_buft_overrides();
+        if (params.tensor_buft_overrides.size() >= ntbo) {
+            throw std::invalid_argument("extra_json: too many tensor buffer overrides");
+        }
+        while (params.tensor_buft_overrides.size() < ntbo) {
+            params.tensor_buft_overrides.push_back({nullptr, nullptr});
+        }
+    }
 }
 
 common_params params_translator::translate(const llama_engine_config & cfg) {

@@ -51,6 +51,19 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
     /// `<arch>.attention.shared_kv_layers`. Nil if absent.
     public var attentionSharedKVLayers: UInt32?
 
+    /// `<arch>.expert_count`, the experts of each MoE layer. Nil for a dense model.
+    public var expertCount: UInt32?
+
+    /// `<arch>.expert_used_count`, the experts each token uses. Nil if absent.
+    public var expertUsedCount: UInt32?
+
+    /// Bytes of the MoE expert tensors (`ffn_*_exps`), the part of the model
+    /// the MoE cache can stream from the file. Zero for a dense model.
+    public var expertTensorBytes: UInt64
+
+    /// True when the model routes its tokens through experts.
+    public var isMixtureOfExperts: Bool { (expertCount ?? 0) > 1 && expertTensorBytes > 0 }
+
     /// Raw `general.file_type` enum value. Nil if absent.
     public var fileType: UInt32?
 
@@ -77,6 +90,9 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
                 attentionValueLengthSWA: UInt32? = nil,
                 nextnPredictLayers: UInt32? = nil,
                 attentionSharedKVLayers: UInt32? = nil,
+                expertCount: UInt32? = nil,
+                expertUsedCount: UInt32? = nil,
+                expertTensorBytes: UInt64 = 0,
                 fileType: UInt32? = nil,
                 sizeLabel: String? = nil,
                 languages: [String]? = nil,
@@ -95,6 +111,9 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
         self.attentionValueLengthSWA = attentionValueLengthSWA
         self.nextnPredictLayers = nextnPredictLayers
         self.attentionSharedKVLayers = attentionSharedKVLayers
+        self.expertCount = expertCount
+        self.expertUsedCount = expertUsedCount
+        self.expertTensorBytes = expertTensorBytes
         self.fileType = fileType
         self.sizeLabel = sizeLabel
         self.languages = languages
@@ -116,6 +135,9 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
         case attentionValueLengthSWA
         case nextnPredictLayers
         case attentionSharedKVLayers
+        case expertCount
+        case expertUsedCount
+        case expertTensorBytes
         case fileType
         case sizeLabel
         case languages
@@ -139,6 +161,9 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
             attentionValueLengthSWA:    try c.decodeIfPresent(UInt32.self, forKey: .attentionValueLengthSWA),
             nextnPredictLayers:         try c.decodeIfPresent(UInt32.self, forKey: .nextnPredictLayers),
             attentionSharedKVLayers:    try c.decodeIfPresent(UInt32.self, forKey: .attentionSharedKVLayers),
+            expertCount:                try c.decodeIfPresent(UInt32.self, forKey: .expertCount),
+            expertUsedCount:            try c.decodeIfPresent(UInt32.self, forKey: .expertUsedCount),
+            expertTensorBytes:          try c.decodeIfPresent(UInt64.self, forKey: .expertTensorBytes) ?? 0,
             fileType:                   try c.decodeIfPresent(UInt32.self, forKey: .fileType),
             sizeLabel:                  try c.decodeIfPresent(String.self, forKey: .sizeLabel),
             languages:       try c.decodeIfPresent([String].self, forKey: .languages),
@@ -162,6 +187,9 @@ public struct GGUFFileInfo: Sendable, Hashable, Codable {
         try c.encodeIfPresent(attentionValueLengthSWA, forKey: .attentionValueLengthSWA)
         try c.encodeIfPresent(nextnPredictLayers, forKey: .nextnPredictLayers)
         try c.encodeIfPresent(attentionSharedKVLayers, forKey: .attentionSharedKVLayers)
+        try c.encodeIfPresent(expertCount, forKey: .expertCount)
+        try c.encodeIfPresent(expertUsedCount, forKey: .expertUsedCount)
+        try c.encode(expertTensorBytes, forKey: .expertTensorBytes)
         try c.encodeIfPresent(fileType, forKey: .fileType)
         try c.encodeIfPresent(sizeLabel, forKey: .sizeLabel)
         try c.encodeIfPresent(languages, forKey: .languages)
