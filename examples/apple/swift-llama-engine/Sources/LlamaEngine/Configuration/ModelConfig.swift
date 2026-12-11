@@ -69,6 +69,9 @@ public struct ModelConfig: Sendable, Hashable {
     public var mtpDraftModelPath: URL?     = nil
     /// Escape hatch: JSON object merged into the underlying common_params.
     /// Only a whitelist of keys is honoured (see ParamsTranslator::apply_extra_json).
+    /// With `contextSize == 0` or `gpuLayers == -1`, the load fits these values
+    /// to the free memory, and can keep some layers or MoE experts on the CPU.
+    /// `{"fit_params": false}` loads the config as is.
     /// MoE expert placement and cache (see docs/moe-cache.md), e.g.
     /// `{"moe": {"cpu_moe": true, "cache_mib": 1500, "cache_cpu_share": 0.25}}`.
     /// Keys: `cpu_moe`, `n_cpu_moe`, `cache_mib`, `cache_cpu_share`.

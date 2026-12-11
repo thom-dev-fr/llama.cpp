@@ -57,6 +57,8 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
     if (extra.contains("use_jinja"))                  params.use_jinja                    = extra.at("use_jinja").get<bool>();
     if (extra.contains("swa_full"))                   params.swa_full                     = extra.at("swa_full").get<bool>();
     if (extra.contains("warmup"))                     params.warmup                       = extra.at("warmup").get<bool>();
+    // false loads the typed config as is, like -fit off: no context or layer change at load time
+    if (extra.contains("fit_params"))                 params.fit_params                   = extra.at("fit_params").get<bool>();
     if (extra.contains("verbosity"))                  params.verbosity                    = extra.at("verbosity").get<int32_t>();
     if (extra.contains("image_min_tokens"))           params.image_min_tokens             = extra.at("image_min_tokens").get<int>();
     if (extra.contains("image_max_tokens"))           params.image_max_tokens             = extra.at("image_max_tokens").get<int>();
@@ -118,18 +120,16 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
             params.moe_cache_cpu_share = share;
         }
     }
+}
 
-    // The overrides must end with an empty pattern (see common_model_params_to_llama).
-    // Pad up to the maximum, like common_params_parse.
-    if (!params.tensor_buft_overrides.empty()) {
-        const size_t ntbo = llama_max_tensor_buft_overrides();
-        if (params.tensor_buft_overrides.size() >= ntbo) {
-            throw std::invalid_argument("extra_json: too many tensor buffer overrides");
-        }
-        while (params.tensor_buft_overrides.size() < ntbo) {
-            params.tensor_buft_overrides.push_back({nullptr, nullptr});
-        }
+// Like common_params_parse: the overrides end with an empty pattern, and the
+// free entries are the buffer where the fit writes its own overrides.
+static void pad_tensor_buft_overrides(common_params & params) {
+    const size_t ntbo = llama_max_tensor_buft_overrides();
+    if (params.tensor_buft_overrides.size() >= ntbo) {
+        throw std::invalid_argument("extra_json: too many tensor buffer overrides");
     }
+    params.tensor_buft_overrides.resize(ntbo, {nullptr, nullptr});
 }
 
 common_params params_translator::translate(const llama_engine_config & cfg) {
@@ -224,6 +224,8 @@ common_params params_translator::translate(const llama_engine_config & cfg) {
         }
         apply_extra_json(p, extra);
     }
+
+    pad_tensor_buft_overrides(p);
 
     return p;
 }
