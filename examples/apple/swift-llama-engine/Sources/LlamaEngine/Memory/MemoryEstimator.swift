@@ -41,7 +41,13 @@ enum MemoryEstimator {
             )
         }()
 
-        let persistent = metadata.fileSize + projectorBytes + kvBytes + mtpBytes
+        let moe = estimateMoEBytes(metadata: metadata,
+                                   parameters: parameters,
+                                   warnings: &warnings,
+                                   confidence: &confidence)
+        let modelBytes = metadata.fileSize - moe.hostExperts
+
+        let persistent = modelBytes + projectorBytes + kvBytes + mtpBytes + moe.cache
         let runtimeOverhead = estimateRuntimeOverheadBytes(
             persistentBytes: persistent,
             projectorBytes: projectorBytes,
@@ -49,10 +55,12 @@ enum MemoryEstimator {
         )
 
         return MemoryEstimate(
-            modelBytes: metadata.fileSize,
+            modelBytes: modelBytes,
             projectorBytes: projectorBytes,
             kvCacheBytes: kvBytes,
             mtpBytes: mtpBytes,
+            hostExpertBytes: moe.hostExperts,
+            moeCacheBytes: moe.cache,
             runtimeOverheadBytes: runtimeOverhead,
             effectiveContextSize: contextCells,
             confidence: confidence,
@@ -128,6 +136,55 @@ enum MemoryEstimator {
         let kPerLayer = kvCacheType.estimatedRowBytes(elementCount: UInt64(dims.key)) * UInt64(contextCells)
         let vPerLayer = kvCacheType.estimatedRowBytes(elementCount: UInt64(dims.value)) * UInt64(contextCells)
         return UInt64(targetLayers) * (kPerLayer + vPerLayer)
+    }
+
+    /// Same rules as the engine: `cpu_moe` wins over `n_cpu_moe`, and the
+    /// MoE cache only caches the experts kept in host memory.
+    private static func estimateMoEBytes(metadata: GGUFFileInfo,
+                                         parameters: MemoryEstimateParameters,
+                                         warnings: inout [String],
+                                         confidence: inout MemoryEstimateConfidence) -> (hostExperts: UInt64, cache: UInt64) {
+        let requestedCache = UInt64(parameters.moeCacheMiB) * 1024 * 1024
+        guard metadata.isMixtureOfExperts else {
+            if requestedCache > 0 {
+                warnings.append("moe.cache_mib is set but the model is not a MoE model; the load fails.")
+                confidence = lower(confidence, to: .low)
+            }
+            return (0, 0)
+        }
+
+        var experts: UInt64 = 0
+        if parameters.cpuMoE {
+            experts = metadata.expertTensorBytes
+        } else if parameters.nCPUMoE > 0 {
+            if let layers = metadata.blockCount, layers > 0 {
+                let n = UInt64(min(parameters.nCPUMoE, Int(layers)))
+                experts = metadata.expertTensorBytes / UInt64(layers) * n
+                if n < UInt64(layers) {
+                    warnings.append("moe.n_cpu_moe: host expert bytes assume the same expert size in each layer.")
+                    confidence = lower(confidence, to: .medium)
+                }
+            } else {
+                warnings.append("block_count is missing; moe.n_cpu_moe is ignored by the estimate.")
+                confidence = lower(confidence, to: .low)
+            }
+        }
+        experts = min(experts, metadata.fileSize)
+
+        if requestedCache > 0 && experts == 0 {
+            warnings.append("moe.cache_mib is set but no expert stays in host memory (set moe.cpu_moe or moe.n_cpu_moe); the MoE cache is disabled.")
+            return (0, 0)
+        }
+        guard experts > 0 else { return (0, 0) }
+
+        // Without mmap the host experts are read into RAM at load time.
+        guard parameters.useMMap else {
+            return (0, min(requestedCache, experts))
+        }
+        if requestedCache == 0 {
+            warnings.append("MoE experts stay in the mmap'd model file without a MoE cache; each token reads its experts through the page cache.")
+        }
+        return (experts, min(requestedCache, experts))
     }
 
     private static func estimateMTPBytes(metadata: GGUFFileInfo,
