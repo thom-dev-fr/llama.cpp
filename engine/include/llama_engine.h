@@ -198,6 +198,14 @@ typedef struct {
     bool     has_attention_shared_kv_layers;
     uint32_t attention_shared_kv_layers; // `<arch>.attention.shared_kv_layers`.
 
+    bool     has_expert_count;
+    uint32_t expert_count;          // `<arch>.expert_count`, the experts of each MoE layer.
+
+    bool     has_expert_used_count;
+    uint32_t expert_used_count;     // `<arch>.expert_used_count`, the experts each token uses.
+
+    uint64_t expert_tensor_bytes;   // Bytes of the MoE expert tensors (`ffn_*_exps`), 0 for a dense model.
+
     bool     has_file_type;
     uint32_t file_type;     // Raw `general.file_type` enum value.
 

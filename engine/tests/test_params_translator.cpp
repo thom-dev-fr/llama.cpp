@@ -137,6 +137,32 @@ static void test_extra_json_media_path() {
     EXPECT_EQ(p.media_path, std::string(""));
 }
 
+static void test_extra_json_moe() {
+    CASE("extra_json moe keeps the experts on the host and sizes the MoE cache");
+    auto cfg = make_minimal_cfg();
+    auto p = params_translator::translate(cfg);
+    EXPECT(p.tensor_buft_overrides.empty());
+    EXPECT_EQ(p.moe_cache_size, (size_t) 0);
+
+    cfg.extra_json = R"({"moe": {"cpu_moe": true, "cache_mib": 1500, "cache_cpu_share": 0.25}})";
+    p = params_translator::translate(cfg);
+    EXPECT_EQ(p.moe_cache_size, (size_t) 1500*1024*1024);
+    EXPECT(p.moe_cache_cpu_share == 0.25f);
+    EXPECT_EQ(p.tensor_buft_overrides.size(), llama_max_tensor_buft_overrides());
+    EXPECT_EQ(std::string(p.tensor_buft_overrides.front().pattern), std::string(LLM_FFN_EXPS_REGEX));
+    EXPECT(p.tensor_buft_overrides.back().pattern == nullptr);
+
+    cfg.extra_json = R"({"moe": {"n_cpu_moe": 3}})";
+    p = params_translator::translate(cfg);
+    EXPECT_EQ(std::string(p.tensor_buft_overrides[2].pattern), llm_ffn_block_regex(2, LLM_FFN_EXPS_REGEX));
+    EXPECT(p.tensor_buft_overrides[3].pattern == nullptr);
+
+    cfg.extra_json = R"({"moe": {"cache_mib": -1}})";
+    EXPECT_THROWS(params_translator::translate(cfg), std::invalid_argument);
+    cfg.extra_json = R"({"moe": {"cache_cpu_share": 1.5}})";
+    EXPECT_THROWS(params_translator::translate(cfg), std::invalid_argument);
+}
+
 static void test_cpu_threads_auto() {
     CASE("cpu_threads <= 0 uses hardware concurrency");
     auto cfg = make_minimal_cfg();
@@ -214,6 +240,7 @@ void run_params_translator_tests() {
     test_extra_json_valid_keys();
     test_extra_json_invalid();
     test_extra_json_media_path();
+    test_extra_json_moe();
     test_cpu_threads_auto();
     test_mtp_disabled_by_default();
     test_mtp_self_mode();
