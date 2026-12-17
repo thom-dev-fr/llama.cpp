@@ -680,6 +680,9 @@ struct realtime_conversation {
             }
         }
         response.sampling = response_sampling(chat ? &*chat : nullptr);
+        if (mode == MTMD_HELPER_GEN_AUDIO_OUT_MIXED && choice.is_required() && chat) {
+            response.out_mode = MTMD_HELPER_GEN_AUDIO_OUT_TEXT;
+        }
 
         open_response(mode, chat ? &*chat : nullptr);
         if (!control(SERVER_CONTROL_ACTION_RESPONSE_CREATE, prompt, {}, response)) {
@@ -1237,9 +1240,14 @@ void server_realtime_slot::sample_next() {
     common_sampler_accept(smpl.get(), sampled, true);
 }
 
-// the single token that opens a tool call, from the triggers of the lazy tool call grammar
+// the single token that opens a tool call, from the grammar triggers or the preserved tokens
 static llama_token tool_call_open_token(const llama_vocab * vocab, const common_params_sampling & sparams) {
-    if (sparams.grammar.grammar.empty() || !sparams.grammar_lazy) {
+    if (!sparams.grammar_lazy) {
+        for (const llama_token token : sparams.preserved_tokens) {
+            if (common_token_to_piece(vocab, token, true) == "<tool_call>") {
+                return token;
+            }
+        }
         return LLAMA_TOKEN_NULL;
     }
     for (const auto & trigger : sparams.grammar_triggers) {
@@ -1284,8 +1292,8 @@ bool server_realtime_slot::response_start(const server_realtime_op & op) {
         }
         // tool calls are text: an interleaved response with tools may open with a call instead, a required one always does
         if (inp.data.out_mode == MTMD_HELPER_GEN_AUDIO_OUT_MIXED && !sparams.grammar.grammar.empty()) {
-            if (sparams.grammar_lazy) {
-                text_open = tool_call_open_token(vocab, sparams);
+            text_open = tool_call_open_token(vocab, sparams);
+            if (sparams.grammar_lazy || text_open != LLAMA_TOKEN_NULL) {
                 inp.data.text_open_token = text_open;
             } else {
                 inp.data.out_mode = MTMD_HELPER_GEN_AUDIO_OUT_TEXT;
