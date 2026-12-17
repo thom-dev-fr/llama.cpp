@@ -157,6 +157,25 @@ static void test_extra_json_moe() {
     auto cfg = make_minimal_cfg();
     auto p = params_translator::translate(cfg);
     EXPECT_EQ(p.moe_cache_size, (size_t) 0);
+    EXPECT(!p.moe_cache_fit);
+
+    cfg.extra_json = R"({"moe":{"cache_fit":true}})";
+    p = params_translator::translate(cfg);
+    EXPECT(p.moe_cache_fit);
+    EXPECT(!p.moe_cache_fit_keep.threads && !p.moe_cache_fit_keep.threads_batch);
+    EXPECT(!p.moe_cache_fit_keep.n_batch && !p.moe_cache_fit_keep.n_ubatch);
+    EXPECT(!p.moe_cache_fit_keep.cpu_share && p.moe_cache_fit_keep.load_mode);
+    cfg.gpu_layers = 0;
+    EXPECT(!params_translator::translate(cfg).moe_cache_fit);
+
+    cfg.gpu_layers = -1;
+    cfg.cpu_threads = 4;
+    cfg.extra_json = R"({"n_batch":512,"n_ubatch":128,"moe":{"cache_fit":true,"cache_mib":256,"cache_cpu_share":0}})";
+    p = params_translator::translate(cfg);
+    EXPECT(p.moe_cache_fit && p.moe_cache_fit_keep.cpu_share);
+    EXPECT(p.moe_cache_fit_keep.threads && p.moe_cache_fit_keep.threads_batch);
+    EXPECT(p.moe_cache_fit_keep.n_batch && p.moe_cache_fit_keep.n_ubatch);
+    EXPECT_EQ(p.moe_cache_size, (size_t) 256*1024*1024);
 
     cfg.extra_json = R"({"moe": {"cpu_moe": true, "cache_mib": 1500, "cache_cpu_share": 0.25}})";
     p = params_translator::translate(cfg);

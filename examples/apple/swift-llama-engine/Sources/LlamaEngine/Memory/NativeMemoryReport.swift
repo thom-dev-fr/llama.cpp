@@ -59,6 +59,8 @@ public struct NativeMemoryReport: Sendable, Hashable, Decodable {
         public var typeV: String?
         public var flashAttention: String?
         public var gpuLayers: Int32?
+        /// Configured MoE cache size after optional fitting, already included in context memory.
+        public var moeCacheBytes: UInt64?
 
         enum CodingKeys: String, CodingKey {
             case contextSize = "n_ctx"
@@ -71,6 +73,7 @@ public struct NativeMemoryReport: Sendable, Hashable, Decodable {
             case typeV = "type_v"
             case flashAttention = "flash_attention"
             case gpuLayers = "gpu_layers"
+            case moeCacheBytes = "moe_cache_bytes"
         }
     }
 

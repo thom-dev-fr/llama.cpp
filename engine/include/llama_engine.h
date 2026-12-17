@@ -362,13 +362,14 @@ llama_engine_status llama_engine_get_capabilities(
 // weights are read and no buffer is allocated, but the GGUF files are opened
 // and the backend is initialised once. It does not touch any
 // llama_engine_t, so it can run while an engine is loaded; measurements are
-// serialised with each other. The config is measured as is: unlike
-// llama_engine_load(), it does not fit unset values to the free memory.
+// serialised with each other. Only extra_json.moe.cache_fit opts into MoE
+// cache fitting. Omit cache_mib to request a size. The general context and
+// GPU layer fit still runs only on load.
 //
 //   {
 //     "schema_version": 2, "source": "native",
 //     "effective": { "n_ctx", "n_ctx_train", "n_batch", "n_ubatch", "n_seq_max",
-//                    "kv_unified", "type_k", "type_v", "flash_attention", "gpu_layers" },
+//                    "kv_unified", "type_k", "type_v", "flash_attention", "gpu_layers", "moe_cache_bytes" },
 //     "rows": [ { "kind": "device" | "host" | "buffer_type", "name", "description"?,
 //                 "model_bytes", "context_bytes", "compute_bytes",
 //                 "device_total_bytes"?, "device_free_bytes"? } ],

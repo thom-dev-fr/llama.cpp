@@ -106,6 +106,7 @@ json memory_measure::report(const common_params & params,
             { "type_v",          ggml_type_name(cparams.type_v)        },
             { "flash_attention", flash_attn_name(cparams.flash_attn_type) },
             { "gpu_layers",      mparams.n_gpu_layers                  },
+            { "moe_cache_bytes", cparams.moe_cache_size                },
         }},
         { "rows", rows },
         { "required_bytes", {
@@ -170,7 +171,7 @@ static uint64_t measure_mtp_draft(const common_params & params, uint32_t n_ctx_m
 
 // same projector params as the load path, see server_context, with the warmup
 // that reserves the compute buffer of the largest input
-static std::optional<uint64_t> measure_projector(const common_params & params) {
+static std::optional<uint64_t> measure_projector(common_params & params) {
     mtmd_context_params mparams = mtmd_context_params_default();
     mparams.use_gpu          = params.mmproj_use_gpu;
     mparams.device           = params.mmproj_device;
@@ -190,6 +191,14 @@ static std::optional<uint64_t> measure_projector(const common_params & params) {
     uint64_t bytes = 0;
     for (const auto & [dev, size] : usage.backend_mem_usage) {
         bytes += size;
+        if (params.moe_cache_fit && params.fit_params) {
+            for (size_t i = 0; i < ggml_backend_dev_count() && i < params.fit_params_target.size(); ++i) {
+                if (ggml_backend_dev_get(i) == dev) {
+                    params.fit_params_target[i] += size;
+                    break;
+                }
+            }
+        }
     }
     return bytes;
 }
@@ -211,17 +220,25 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
 
     engine_core::ensure_backend_initialized();
 
-    // same conversion as common_init_from_params() in the load path, without --fit
-    auto mparams = common_model_params_to_llama(params);
-    auto cparams = common_context_params_to_llama(params);
+    llama_model_params mparams;
+    llama_context_params cparams;
 
     measured m;
     {
         static std::mutex measure_mtx;
         std::lock_guard<std::mutex> lock(measure_mtx);
         common_fit_compute main;
+        if (!params.mmproj.path.empty()) {
+            m.projector = measure_projector(params);
+            if (!m.projector) {
+                m.projector_error = "mtmd could not create the projector";
+            }
+        }
         try {
             params.speculative.draft.ctx_paired = true;
+            common_moe_cache_fit(params);
+            mparams = common_model_params_to_llama(params);
+            cparams = common_context_params_to_llama(params);
             m.rows = common_fit_measure(params.model.get_paths(), &mparams, &cparams,
                                         &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR, cfg.enable_mtp ? &main : nullptr);
         } catch (const std::exception & e) {
@@ -236,12 +253,6 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
                 m.mtp_draft = measure_mtp_draft(params, m.n_ctx, main);
             } catch (const std::exception & e) {
                 m.mtp_draft_error = e.what();
-            }
-        }
-        if (!params.mmproj.path.empty()) {
-            m.projector = measure_projector(params);
-            if (!m.projector) {
-                m.projector_error = "mtmd could not create the projector";
             }
         }
     }
