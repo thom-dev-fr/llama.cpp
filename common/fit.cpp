@@ -180,7 +180,8 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
         const llama_context_params * cparams,
         uint32_t * n_ctx_train,
         uint32_t * n_ctx,
-        ggml_log_level log_level) {
+        ggml_log_level log_level,
+        common_fit_compute * compute) {
     common_fit_log_scope log_scope(log_level);
 
     llama_model_params mparams_copy = *mparams;
@@ -204,6 +205,18 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
         *n_ctx = llama_n_ctx(ctx.get());
     }
 
+    if (compute) {
+        *compute = {};
+        compute->shareable = llama_get_compute_shareable(ctx.get());
+        for (int i = 0; i < llama_model_n_devices(model.get()); ++i) {
+            compute->devices.push_back(llama_model_get_device(model.get(), i));
+        }
+        for (const auto & [buft, usage] : llama_get_memory_breakdown(ctx.get())) {
+            if (usage.compute > 0) {
+                compute->buffers.emplace(buft, usage.compute);
+            }
+        }
+    }
     return common_memory_breakdown_rows(ctx.get());
 }
 

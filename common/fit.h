@@ -3,6 +3,7 @@
 #include "ggml.h"
 #include "llama.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -75,6 +76,13 @@ struct common_memory_reports {
 // rows of common_memory_breakdown_print: model devices first, then host
 std::vector<common_memory_breakdown_row> common_memory_breakdown_rows(const llama_context * ctx);
 
+// Only compatible schedulers on the same devices can share compute buffers.
+struct common_fit_compute {
+    bool shareable = false;
+    std::vector<ggml_backend_dev_t> devices;
+    std::map<ggml_backend_buffer_type_t, size_t> buffers;
+};
+
 // load model + context with no_alloc and return the memory breakdown, params are used as-is
 // n_ctx_train and n_ctx are optional outputs; throws on failure
 std::vector<common_memory_breakdown_row> common_fit_measure(
@@ -83,7 +91,8 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
          const llama_context_params * cparams,
                            uint32_t * n_ctx_train,
                            uint32_t * n_ctx,
-                     ggml_log_level   log_level);
+                     ggml_log_level   log_level,
+                 common_fit_compute * compute = nullptr);
 
 struct common_params;
 

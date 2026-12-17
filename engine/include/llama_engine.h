@@ -382,7 +382,7 @@ llama_engine_status llama_engine_get_capabilities(
 // "context" and "compute" are their sum. Device total/free values describe the
 // device, they are not part of the requirement. "projector" is the multimodal
 // projector, weights and the compute buffer of its largest input. "mtp_draft"
-// is the context and compute of the MTP draft context, plus the weights of an
+// is the MTP context and its additional compute buffers, plus the weights of an
 // external draft model; an MTP head of the main model is already in "model".
 // "total" adds them all. A part that fails to measure counts 0, "coverage"
 // says so, a warning gives the reason and "complete" is false. Weights and KV

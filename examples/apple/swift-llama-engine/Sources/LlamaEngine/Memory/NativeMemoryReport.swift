@@ -82,7 +82,7 @@ public struct NativeMemoryReport: Sendable, Hashable, Decodable {
         /// The multimodal projector: weights and the compute buffer of its
         /// largest input. `0` without a projector or when it is not measured.
         public var projector: UInt64
-        /// Context and compute of the MTP draft context, with the weights of
+        /// MTP context and compute beyond the shared buffers, with the weights of
         /// an external draft model. `0` without MTP or when it is not measured.
         public var mtpDraft: UInt64
         /// All the parts above.
