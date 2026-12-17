@@ -18,6 +18,29 @@ static common_memory_breakdown_row make_row(common_memory_breakdown_row::kind_t 
     return r;
 }
 
+static void test_draft_bytes() {
+    CASE("MTP shares only compatible compute buffers, never the draft context or external weights");
+    const auto gpu = reinterpret_cast<ggml_backend_buffer_type_t>(1);
+    const auto cpu = reinterpret_cast<ggml_backend_buffer_type_t>(2);
+    const common_fit_compute main = { true, {}, {{gpu, 300}, {cpu, 20}} };
+    common_fit_compute draft = { true, {}, {{gpu, 120}, {cpu, 50}} };
+    const std::vector<common_memory_breakdown_row> rows = {
+        make_row(common_memory_breakdown_row::DEVICE, "MTL0", 400, 40, 120),
+        make_row(common_memory_breakdown_row::HOST, "Host", 10, 5, 50),
+    };
+    EXPECT_EQ(memory_measure::draft_bytes(rows, false, main, draft), uint64_t(45 + 30));
+    EXPECT_EQ(memory_measure::draft_bytes(rows, true, main, draft), uint64_t(410 + 45 + 30));
+    draft.shareable = false;
+    EXPECT_EQ(memory_measure::draft_bytes(rows, false, main, draft), uint64_t(45 + 170));
+    draft.shareable = true;
+    draft.devices.push_back(reinterpret_cast<ggml_backend_dev_t>(3));
+    EXPECT_EQ(memory_measure::draft_bytes(rows, false, main, draft), uint64_t(45 + 170));
+    draft.devices.clear();
+    draft.buffers.erase(cpu);
+    draft.buffers.emplace(reinterpret_cast<ggml_backend_buffer_type_t>(4), 50);
+    EXPECT_EQ(memory_measure::draft_bytes(rows, false, main, draft), uint64_t(45 + 170));
+}
+
 static void test_report_sums_rows_once() {
     CASE("report sums the rows once and keeps device capacity apart");
     memory_measure::measured m;
@@ -145,6 +168,7 @@ static void test_measure_invalid_config() {
 
 void run_memory_measure_tests() {
     std::fprintf(stderr, "MemoryMeasure:\n");
+    test_draft_bytes();
     test_report_sums_rows_once();
     test_report_negative_free_and_partial_coverage();
     test_report_adds_projector_and_mtp_draft();

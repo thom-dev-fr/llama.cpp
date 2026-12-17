@@ -37,6 +37,9 @@ struct memory_measure {
                                        std::string &               out_json,
                                        std::string &               error);
 
+    static uint64_t draft_bytes(const std::vector<common_memory_breakdown_row> & rows, bool external,
+                                const common_fit_compute & main, const common_fit_compute & draft);
+
     // Pure: builds the report from the measured rows. Exposed for unit tests.
     static common_json report(const common_params & params,
                               const llama_model_params & mparams,

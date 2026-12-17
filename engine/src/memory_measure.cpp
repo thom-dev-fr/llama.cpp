@@ -127,10 +127,31 @@ json memory_measure::report(const common_params & params,
     };
 }
 
+uint64_t memory_measure::draft_bytes(const std::vector<common_memory_breakdown_row> & rows, bool external,
+                                     const common_fit_compute & main, const common_fit_compute & draft) {
+    uint64_t bytes = 0;
+    for (const auto & r : rows) {
+        bytes += (external ? r.model : 0) + r.context + r.compute;
+    }
+    // A device can have multiple buffer types. Keep the full estimate if the layouts differ.
+    if (!main.shareable || !draft.shareable || main.devices != draft.devices || main.buffers.size() != draft.buffers.size()) {
+        return bytes;
+    }
+    uint64_t shared = 0;
+    for (const auto & [buft, size] : draft.buffers) {
+        auto it = main.buffers.find(buft);
+        if (!buft || it == main.buffers.end()) {
+            return bytes;
+        }
+        shared += std::min(it->second, size);
+    }
+    return bytes - shared;
+}
+
 // same draft context as the load path, see common_fit_apply(): an MTP context
 // that follows the main context, on the weights of the main model unless an
 // external draft model is set
-static uint64_t measure_mtp_draft(const common_params & params, uint32_t n_ctx_main) {
+static uint64_t measure_mtp_draft(const common_params & params, uint32_t n_ctx_main, const common_fit_compute & main) {
     const bool has_draft = params.speculative.has_dft();
 
     common_params params_dft = common_base_params_to_speculative(params);
@@ -141,13 +162,10 @@ static uint64_t measure_mtp_draft(const common_params & params, uint32_t n_ctx_m
     cparams_dft.n_ctx    = n_ctx_main;
     cparams_dft.n_rs_seq = 0;
 
-    uint64_t bytes = 0;
-    for (const auto & r : common_fit_measure(params_dft.model.get_paths(), &mparams_dft, &cparams_dft,
-                                             nullptr, nullptr, GGML_LOG_LEVEL_ERROR)) {
-        // the weights of the main model are already in the rows
-        bytes += (has_draft ? r.model : 0) + r.context + r.compute;
-    }
-    return bytes;
+    common_fit_compute draft;
+    const auto rows = common_fit_measure(params_dft.model.get_paths(), &mparams_dft, &cparams_dft,
+                                         nullptr, nullptr, GGML_LOG_LEVEL_ERROR, &draft);
+    return memory_measure::draft_bytes(rows, has_draft, main, draft);
 }
 
 // same projector params as the load path, see server_context, with the warmup
@@ -201,9 +219,11 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
     {
         static std::mutex measure_mtx;
         std::lock_guard<std::mutex> lock(measure_mtx);
+        common_fit_compute main;
         try {
+            params.speculative.draft.ctx_paired = true;
             m.rows = common_fit_measure(params.model.get_paths(), &mparams, &cparams,
-                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR);
+                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR, cfg.enable_mtp ? &main : nullptr);
         } catch (const std::exception & e) {
             error = std::string("memory measurement failed: ") + e.what();
             return LLAMA_ENGINE_ERR_LOAD_FAILED;
@@ -213,7 +233,7 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
         if (std::find(params.speculative.types.begin(), params.speculative.types.end(),
                       COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != params.speculative.types.end()) {
             try {
-                m.mtp_draft = measure_mtp_draft(params, m.n_ctx);
+                m.mtp_draft = measure_mtp_draft(params, m.n_ctx, main);
             } catch (const std::exception & e) {
                 m.mtp_draft_error = e.what();
             }
