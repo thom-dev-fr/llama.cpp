@@ -105,6 +105,14 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
             }
             llm_add_n_cpu_ffn_overrides(n, LLM_FFN_EXPS_REGEX, params.tensor_buft_overrides);
         }
+        if (moe.contains("cache_fit")) {
+            params.moe_cache_fit = moe.at("cache_fit").get<bool>() && params.n_gpu_layers != 0;
+            auto & keep = params.moe_cache_fit_keep;
+            keep.n_batch   = extra.contains("n_batch");
+            keep.n_ubatch  = extra.contains("n_ubatch");
+            keep.cpu_share = moe.contains("cache_cpu_share");
+            keep.load_mode = true;
+        }
         if (moe.contains("cache_mib")) {
             const int64_t mib = moe.at("cache_mib").get<int64_t>();
             if (mib < 0) {
@@ -225,6 +233,8 @@ common_params params_translator::translate(const llama_engine_config & cfg) {
         apply_extra_json(p, extra);
     }
 
+    p.moe_cache_fit_keep.threads       = cfg.cpu_threads > 0;
+    p.moe_cache_fit_keep.threads_batch = cfg.cpu_threads > 0;
     pad_tensor_buft_overrides(p);
 
     return p;

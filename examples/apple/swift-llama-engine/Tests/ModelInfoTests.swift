@@ -255,6 +255,7 @@ struct ModelInfoTests {
 
         #expect(report.effective.contextSize == 4096)
         #expect(report.effective.batchSize == nil)
+        #expect(report.effective.moeCacheBytes == nil)
         #expect(report.rows[0].kind == .device)
         #expect(report.rows[0].totalBytes == 7_516_192_769)
         #expect(report.rows[0].deviceTotalBytes == 34_359_738_368)
@@ -270,7 +271,7 @@ struct ModelInfoTests {
         let json = #"""
         {
           "schema_version": 2, "source": "native",
-          "effective": {"n_ctx": 4096},
+          "effective": {"n_ctx": 4096, "moe_cache_bytes": 128},
           "rows": [{"kind": "device", "name": "MTL0", "model_bytes": 1000, "context_bytes": 200, "compute_bytes": 30}],
           "required_bytes": {"model": 1000, "context": 200, "compute": 30, "projector": 400, "mtp_draft": 50, "total": 1680},
           "coverage": {"model": true, "context": true, "projector": true, "mtp_draft": true},
@@ -281,6 +282,7 @@ struct ModelInfoTests {
 
         let report = try NativeMemoryReport(json: json)
 
+        #expect(report.effective.moeCacheBytes == 128)
         #expect(report.requiredBytes.projector == 400)
         #expect(report.requiredBytes.mtpDraft == 50)
         #expect(report.requiredBytes.total == 1680)
