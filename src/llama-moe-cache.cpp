@@ -576,8 +576,22 @@ struct moe_cache_reader {
     struct stage {
         ggml_backend_buffer_ptr buf;
         std::vector<slot> slots;
+        bool copies_source = false;
         size_t next = 0; // slot of the next piece
     };
+
+    static bool upload_copies_source(ggml_backend_dev_t dev) {
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+        auto get_features = (ggml_backend_get_features_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_get_features");
+        if (get_features) {
+            for (auto * f = get_features(reg); f && f->name; ++f) {
+                if (strcmp(f->name, "ASYNC_SET_COPIES_SOURCE") == 0) {
+                    return f->value && strcmp(f->value, "1") == 0;
+                }
+            }
+        }
+        return false;
+    }
 
     std::vector<file> files;
     std::unordered_map<ggml_backend_t, stage> stages;
@@ -651,8 +665,14 @@ struct moe_cache_reader {
             }
             stage & st = stages[backend];
             st.buf = std::move(buf);
+            // Only fence slots the GPU still reads. On iOS a rejected Metal
+            // command buffer cannot signal an event during background teardown.
+            st.copies_source = upload_copies_source(dev);
+            if (st.copies_source) {
+                LLAMA_LOG_INFO("%s: %s copies upload sources, reusing I/O slots without GPU events\n", __func__, ggml_backend_name(backend));
+            }
             for (int32_t i = 0; i < n_slots; ++i) {
-                st.slots.push_back({ base + i*slot_size, ggml_backend_event_new(dev), false });
+                st.slots.push_back({ base + i*slot_size, st.copies_source ? nullptr : ggml_backend_event_new(dev), false });
             }
         }
         for (int32_t i = 0; i < n_threads; ++i) {
@@ -838,7 +858,7 @@ struct moe_cache_reader {
                 if (s.event) {
                     ggml_backend_event_record(s.event, backend);
                 }
-                s.busy = true;
+                s.busy = !st.copies_source;
                 bytes += p.n;
             } else {
                 ggml_backend_tensor_set_async(backend, p.dst, p.src, p.dst_offs, p.n);
@@ -1164,6 +1184,7 @@ struct llama_moe_cache::impl {
     } hp;
 
     std::unique_ptr<moe_cache_reader> reader;
+    llama_moe_cache_stats placement;
     std::vector<moe_cache_reader::range> uploads;
     moe_cache_pins pins;
     std::vector<uint8_t> staging; // see read_upload
@@ -1591,6 +1612,23 @@ struct llama_moe_cache::impl {
             }
         }
 
+        for (const device & d : devices) {
+            placement.cache_bytes += d.buf_size;
+        }
+        for (const group & g : groups) {
+            if (g.n_slots == 0 || !g.host) {
+                continue;
+            }
+            placement.layers += g.layers.size();
+            if (no_alloc) {
+                for (int32_t il : g.layers) {
+                    for (const ggml_tensor * t : layers[il].experts) {
+                        placement.expert_bytes += ggml_nbytes(t);
+                    }
+                }
+            }
+        }
+
         if (!no_alloc) {
             const auto mappings = model.get_mappings();
 
@@ -1630,6 +1668,7 @@ struct llama_moe_cache::impl {
                     }
                 }
             }
+            placement.expert_bytes = mapped;
             if (mapped > 0) {
                 const char * env_direct_io = getenv("LLAMA_MOE_CACHE_DIRECT_IO");
                 const size_t mem_after     = llama_moe_cache_mem_available();
@@ -3179,6 +3218,10 @@ std::vector<ggml_backend_t> llama_moe_cache::borrow_backends() const {
 
 void llama_moe_cache::borrow(ggml_backend_t backend, size_t size, bool plan_only) {
     pimpl->borrow(backend, size, plan_only);
+}
+
+llama_moe_cache_stats llama_moe_cache::stats() const {
+    return pimpl->placement;
 }
 
 size_t llama_moe_cache::borrow_size(ggml_backend_dev_t dev) const {

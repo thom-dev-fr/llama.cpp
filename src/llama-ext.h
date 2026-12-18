@@ -138,6 +138,15 @@ LLAMA_API size_t llama_get_memory_available();
 // 0 if dev does not lend its compute buffer
 LLAMA_API uint32_t llama_model_moe_cache_borrow_n_tokens(const struct llama_model * model, ggml_backend_dev_t dev);
 
+// Physical host layers with cache slots. In no_alloc mode, expert_bytes is the size eligible for mmap.
+struct llama_moe_cache_stats {
+    size_t expert_bytes = 0;
+    size_t cache_bytes  = 0;
+    size_t layers       = 0;
+};
+
+LLAMA_API llama_moe_cache_stats llama_get_moe_cache_stats(const llama_context * ctx);
+
 // size of the experts that the MoE cache of the context keeps in the compute buffer of dev while only small ubatches run, 0 if none
 // for a model that is loaded without allocations: of those that it would keep there
 LLAMA_API size_t llama_get_moe_cache_borrow_size(const struct llama_context * ctx, ggml_backend_dev_t dev);

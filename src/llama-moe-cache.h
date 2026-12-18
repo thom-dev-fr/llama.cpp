@@ -7,6 +7,7 @@
 #include <vector>
 
 struct llama_model;
+struct llama_moe_cache_stats;
 struct llm_graph_context;
 struct llama_test_moe_cache_borrow_info;
 
@@ -120,6 +121,7 @@ public:
     bool borrow_active() const;
 
     // size of the experts that the compute buffer of a device holds, nullptr for all the devices
+    llama_moe_cache_stats stats() const;
     size_t borrow_size(ggml_backend_dev_t dev) const;
 
     // the banks must be filled again, e.g. a graph without them used the compute buffer

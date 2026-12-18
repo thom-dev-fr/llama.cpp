@@ -107,6 +107,9 @@ json memory_measure::report(const common_params & params,
             { "flash_attention", flash_attn_name(cparams.flash_attn_type) },
             { "gpu_layers",      mparams.n_gpu_layers                  },
             { "moe_cache_bytes", cparams.moe_cache_size                },
+            { "moe_cache_allocated_bytes", m.moe.cache_bytes           },
+            { "moe_mapped_expert_bytes",   m.moe.expert_bytes          },
+            { "moe_cached_layers",         m.moe.layers                },
         }},
         { "rows", rows },
         { "required_bytes", {
@@ -240,7 +243,7 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
             mparams = common_model_params_to_llama(params);
             cparams = common_context_params_to_llama(params);
             m.rows = common_fit_measure(params.model.get_paths(), &mparams, &cparams,
-                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR, cfg.enable_mtp ? &main : nullptr);
+                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR, cfg.enable_mtp ? &main : nullptr, &m.moe);
         } catch (const std::exception & e) {
             error = std::string("memory measurement failed: ") + e.what();
             return LLAMA_ENGINE_ERR_LOAD_FAILED;

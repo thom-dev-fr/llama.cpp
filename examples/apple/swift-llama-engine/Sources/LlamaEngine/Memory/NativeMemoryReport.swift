@@ -59,8 +59,13 @@ public struct NativeMemoryReport: Sendable, Hashable, Decodable {
         public var typeV: String?
         public var flashAttention: String?
         public var gpuLayers: Int32?
-        /// Configured MoE cache size after optional fitting, already included in context memory.
+        /// Requested size after fitting. A nonzero request does not guarantee cache allocation.
         public var moeCacheBytes: UInt64?
+        /// Device cache in context memory, excluding the host maps.
+        public var moeCacheAllocatedBytes: UInt64?
+        /// Expert tensors in cacheable host layers eligible for unlocked mmap.
+        public var moeMappedExpertBytes: UInt64?
+        public var moeCachedLayers: UInt64?
 
         enum CodingKeys: String, CodingKey {
             case contextSize = "n_ctx"
@@ -74,6 +79,9 @@ public struct NativeMemoryReport: Sendable, Hashable, Decodable {
             case flashAttention = "flash_attention"
             case gpuLayers = "gpu_layers"
             case moeCacheBytes = "moe_cache_bytes"
+            case moeCacheAllocatedBytes = "moe_cache_allocated_bytes"
+            case moeMappedExpertBytes = "moe_mapped_expert_bytes"
+            case moeCachedLayers = "moe_cached_layers"
         }
     }
 

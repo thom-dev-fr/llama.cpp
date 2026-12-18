@@ -185,6 +185,16 @@ static void test_extra_json_moe() {
     EXPECT_EQ(std::string(p.tensor_buft_overrides.front().pattern), std::string(LLM_FFN_EXPS_REGEX));
     EXPECT(p.tensor_buft_overrides.back().pattern == nullptr);
 
+    EXPECT(!p.no_extra_bufts);
+    cfg.extra_json = R"({"moe":{"cpu_moe":true,"stream":true,"cache_mib":256}})";
+    EXPECT(params_translator::translate(cfg).no_extra_bufts);
+    cfg.use_mlock = true;
+    EXPECT_THROWS(params_translator::translate(cfg), std::invalid_argument);
+    cfg.use_mlock = false;
+    cfg.gpu_layers = 0;
+    EXPECT_THROWS(params_translator::translate(cfg), std::invalid_argument);
+    cfg.gpu_layers = -1;
+
     cfg.extra_json = R"({"moe": {"n_cpu_moe": 3}})";
     p = params_translator::translate(cfg);
     EXPECT_EQ(std::string(p.tensor_buft_overrides[2].pattern), llm_ffn_block_regex(2, LLM_FFN_EXPS_REGEX));
