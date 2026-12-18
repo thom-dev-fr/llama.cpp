@@ -235,6 +235,20 @@ print(count.inputTokens)
 
 The returned `TokenCountResult` also carries the raw JSON response in `rawJSON`.
 
+## On-demand MoE experts
+
+For a mixture-of-experts GGUF, use GPU layers, `useMMap: true`, `useMlock: false`, and the following `extraJSON` to request a fixed 512 MiB cache. Choose the size for your device and model.
+
+```json
+{"fit_params":false,"moe":{"cpu_moe":true,"stream":true,"cache_mib":512}}
+```
+
+`stream` disables extra CPU weight buffers for this load because the cache cannot read repacked experts. Disabling automatic parameter fitting keeps the GPU placement consistent with the measurement. Other loads keep their usual CPU buffers.
+
+Call `LlamaEngine.measureMemory(for:)` before loading. Its `effective.moeCacheBytes` is the requested size. Check `moeCacheAllocatedBytes`, `moeCachedLayers`, and `moeMappedExpertBytes` for the expected placement. Only host tensors covered by the cache can contribute to the last value. The raw report includes these tensors in model memory and includes the allocated cache in context memory. Allow room for the direct I/O staging buffer (64 MiB per device) and the system page cache.
+
+After loading or resuming, read the same three placement fields from `try await engine.capabilities()` to verify the actual mapping. A zero mapped count means the application cannot assume any memory saving from streaming. Missing fields mean the engine does not report placement.
+
 ## Multi-Token Prediction (MTP) speculative decoding
 
 For models that ship with an MTP head (e.g. recent Qwen3 MTP variants), enable speculative decoding with `enableMTP: true`:

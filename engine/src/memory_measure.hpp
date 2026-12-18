@@ -5,6 +5,7 @@
 #include "common.h"
 #include "fit.h"
 #include "json.h"
+#include "src/llama-ext.h"
 
 #include <optional>
 #include <string>
@@ -18,6 +19,7 @@ struct memory_measure {
 
     struct measured {
         std::vector<common_memory_breakdown_row> rows;
+        llama_moe_cache_stats moe;
         uint32_t n_ctx       = 0;
         uint32_t n_ctx_train = 0;
 

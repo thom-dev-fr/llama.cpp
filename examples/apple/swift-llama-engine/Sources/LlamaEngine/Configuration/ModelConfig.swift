@@ -74,7 +74,9 @@ public struct ModelConfig: Sendable, Hashable {
     /// `{"fit_params": false}` loads the config as is.
     /// MoE expert placement and cache (see docs/moe-cache.md), e.g.
     /// `{"moe": {"cpu_moe": true, "cache_mib": 1500, "cache_cpu_share": 0.25}}`.
-    /// Keys: `cpu_moe`, `n_cpu_moe`, `cache_mib`, `cache_cpu_share`.
+    /// Keys: `cpu_moe`, `n_cpu_moe`, `cache_mib`, `cache_fit`, `cache_cpu_share`, `stream`.
+    /// `stream` disables extra CPU buffers to keep experts readable from the file.
+    /// Requires `cpu_moe`, GPU layers and unlocked mmap.
     /// Set `moe` only for a MoE model (`GGUFFileInfo.isMixtureOfExperts`):
     /// with `cache_mib > 0`, the load fails for a dense model or without a GPU.
     public var extraJSON: String?          = nil

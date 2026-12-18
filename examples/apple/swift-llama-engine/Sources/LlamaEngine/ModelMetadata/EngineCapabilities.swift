@@ -32,6 +32,11 @@ public struct EngineCapabilities: Sendable, Hashable {
     /// ``modelCapabilities``, before offering a feature.
     public var engineOperations: EngineOperations?
 
+    /// Actual MoE placement after load or resume. Absent for a template probe.
+    public var moeCacheAllocatedBytes: UInt64?
+    public var moeMappedExpertBytes: UInt64?
+    public var moeCachedLayers: UInt64?
+
     /// The JSON document as returned by the engine.
     public var rawJSON: String
 
@@ -62,6 +67,9 @@ public struct EngineCapabilities: Sendable, Hashable {
             engineOperations: document.engineOperations,
             rawJSON: json
         )
+        moeCacheAllocatedBytes = document.moeCacheAllocatedBytes
+        moeMappedExpertBytes = document.moeMappedExpertBytes
+        moeCachedLayers = document.moeCachedLayers
     }
 
     private struct Document: Decodable {
@@ -70,6 +78,9 @@ public struct EngineCapabilities: Sendable, Hashable {
         var chatTemplateError: String?
         var modelCapabilities: RuntimeModelCapabilities?
         var engineOperations: EngineOperations?
+        var moeCacheAllocatedBytes: UInt64?
+        var moeMappedExpertBytes: UInt64?
+        var moeCachedLayers: UInt64?
 
         enum CodingKeys: String, CodingKey {
             case schemaVersion = "schema_version"
@@ -77,6 +88,9 @@ public struct EngineCapabilities: Sendable, Hashable {
             case chatTemplateError = "chat_template_error"
             case modelCapabilities = "model_capabilities"
             case engineOperations = "engine_operations"
+            case moeCacheAllocatedBytes = "moe_cache_allocated_bytes"
+            case moeMappedExpertBytes = "moe_mapped_expert_bytes"
+            case moeCachedLayers = "moe_cached_layers"
         }
     }
 }

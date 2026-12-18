@@ -105,6 +105,13 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
             }
             llm_add_n_cpu_ffn_overrides(n, LLM_FFN_EXPS_REGEX, params.tensor_buft_overrides);
         }
+        // Repacked CPU weights cannot be read from the mapped file by the cache.
+        if (moe.value("stream", false)) {
+            if (!moe.value("cpu_moe", false) || params.load_mode != LLAMA_LOAD_MODE_MMAP || params.n_gpu_layers == 0) {
+                throw std::invalid_argument("moe.stream requires cpu_moe, mmap without mlock and GPU layers");
+            }
+            params.no_extra_bufts = true;
+        }
         if (moe.contains("cache_fit")) {
             params.moe_cache_fit = moe.at("cache_fit").get<bool>() && params.n_gpu_layers != 0;
             auto & keep = params.moe_cache_fit_keep;

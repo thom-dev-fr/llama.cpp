@@ -1098,6 +1098,54 @@ static test_case borrow_case() {
     } };
 }
 
+// A Metal upload must take its own copy before the direct I/O reader reuses
+// the slot. Waiting for a separate GPU event can hang when iOS backgrounds.
+static test_case metal_upload_case() {
+    return { "Metal direct I/O slot reuse", [](ggml_backend_t backend, ggml_backend_dev_t dev, std::string & err) {
+        ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+        if (strcmp(ggml_backend_reg_name(reg), "MTL") != 0) {
+            return TEST_NOT_SUPPORTED;
+        }
+        auto get_features = (ggml_backend_get_features_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_get_features");
+        bool copies = false;
+        for (auto * f = get_features ? get_features(reg) : nullptr; f && f->name; ++f) {
+            if (strcmp(f->name, "ASYNC_SET_COPIES_SOURCE") == 0 && f->value && strcmp(f->value, "1") == 0) {
+                copies = true;
+            }
+        }
+        if (!copies) {
+            err = "Metal would wait for per-slot events during teardown";
+            return TEST_FAIL;
+        }
+
+        constexpr size_t chunk = 64*1024;
+        constexpr size_t count = 64;
+        auto ctx = make_context(1);
+        auto * dst = ggml_new_tensor_1d(ctx.get(), GGML_TYPE_I8, count*chunk);
+        ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors(ctx.get(), backend));
+        if (!buf) {
+            err = "could not allocate upload destination";
+            return TEST_FAIL;
+        }
+        std::vector<uint8_t> slot(chunk);
+        for (size_t i = 0; i < count; ++i) {
+            std::fill(slot.begin(), slot.end(), uint8_t(i));
+            ggml_backend_tensor_set_async(backend, dst, slot.data(), i*chunk, chunk);
+        }
+        std::fill(slot.begin(), slot.end(), 0xff);
+        ggml_backend_synchronize(backend);
+        std::vector<uint8_t> result(count*chunk);
+        ggml_backend_tensor_get(dst, result.data(), 0, result.size());
+        for (size_t i = 0; i < result.size(); ++i) {
+            if (result[i] != i/chunk) {
+                err = "reusing the source corrupted a pending upload";
+                return TEST_FAIL;
+            }
+        }
+        return TEST_OK;
+    } };
+}
+
 int main(void) {
     ggml_backend_load_all();
     llama_backend_init();
@@ -1110,6 +1158,7 @@ int main(void) {
     }
 
     const std::vector<test_case> ops = {
+        metal_upload_case(),
         fill_case(GGML_TYPE_F32,  { 10, 3, 12 }, 2, 20, 8),
         fill_case(GGML_TYPE_F32,  { 7, 10, 1 },  1, 5,  4),
         fill_case(GGML_TYPE_F32,  { 3, 5, 9 },   2, 16, 9),

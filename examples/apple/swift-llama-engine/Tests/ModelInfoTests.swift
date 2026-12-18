@@ -267,6 +267,21 @@ struct ModelInfoTests {
         #expect(report.requiredBytes.mtpDraft == 0)
     }
 
+    @Test func decodesMoEPlacementBeforeAndAfterLoading() throws {
+        let fields = #""moe_cache_allocated_bytes":100,"moe_mapped_expert_bytes":4096,"moe_cached_layers":12"#
+        let caps = try EngineCapabilities(json: "{\(fields)}")
+        let effective = try JSONDecoder().decode(NativeMemoryReport.Effective.self,
+            from: Data("{\"n_ctx\":8192,\"moe_cache_bytes\":128,\(fields)}".utf8))
+        #expect(effective.moeCacheBytes == 128)
+        #expect(effective.moeCacheAllocatedBytes == 100)
+        #expect(effective.moeMappedExpertBytes == 4096)
+        #expect(effective.moeCachedLayers == 12)
+        #expect(caps.moeCacheAllocatedBytes == effective.moeCacheAllocatedBytes)
+        #expect(caps.moeMappedExpertBytes == effective.moeMappedExpertBytes)
+        #expect(caps.moeCachedLayers == effective.moeCachedLayers)
+        #expect(try EngineCapabilities(json: "{}").moeMappedExpertBytes == nil)
+    }
+
     @Test func decodesMeasuredProjectorAndMTPDraft() throws {
         let json = #"""
         {

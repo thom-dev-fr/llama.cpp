@@ -162,6 +162,7 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
     // get_meta() is not thread-safe: take the snapshot before the loop starts
     {
         runtime_caps::runtime_flags flags;
+        flags.moe               = llama_get_moe_cache_stats(ctx->get_llama_context());
         flags.has_mtmd          = meta->has_mtmd;
         flags.inp_image         = meta->has_inp_image;
         flags.inp_audio         = meta->has_inp_audio;

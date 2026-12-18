@@ -92,7 +92,8 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
                            uint32_t * n_ctx_train,
                            uint32_t * n_ctx,
                      ggml_log_level   log_level,
-                 common_fit_compute * compute = nullptr);
+                 common_fit_compute * compute = nullptr,
+       struct llama_moe_cache_stats * moe = nullptr);
 
 struct common_params;
 

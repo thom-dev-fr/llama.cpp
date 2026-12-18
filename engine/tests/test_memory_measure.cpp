@@ -52,6 +52,7 @@ static void test_report_sums_rows_once() {
     m.rows.push_back(make_row(common_memory_breakdown_row::BUFFER_TYPE, "CPU_REPACK", 7, 0, 0));
     m.n_ctx       = 4096;
     m.n_ctx_train = 32768;
+    m.moe = { 90, 128, 3 };
 
     common_params params;
     params.fit_params = false;
@@ -74,6 +75,9 @@ static void test_report_sums_rows_once() {
 
     EXPECT_EQ(r.at("effective").at("n_ctx").get<uint32_t>(), (uint32_t) 4096);
     EXPECT_EQ(r.at("effective").at("n_ctx_train").get<uint32_t>(), (uint32_t) 32768);
+    EXPECT_EQ(r.at("effective").at("moe_mapped_expert_bytes").get<uint64_t>(), uint64_t(90));
+    EXPECT_EQ(r.at("effective").at("moe_cache_allocated_bytes").get<uint64_t>(), uint64_t(128));
+    EXPECT_EQ(r.at("effective").at("moe_cached_layers").get<uint64_t>(), uint64_t(3));
     EXPECT(r.at("complete").get<bool>());
     EXPECT(r.at("coverage").at("projector").get<bool>());
     EXPECT_EQ(req.at("projector").get<uint64_t>(), (uint64_t) 0);

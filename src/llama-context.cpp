@@ -4620,6 +4620,14 @@ llama_test_moe_cache_borrow_info llama_context::moe_cache_borrow_info(ggml_backe
     return moe_cache ? moe_cache->borrow_info(dev) : llama_test_moe_cache_borrow_info{};
 }
 
+llama_moe_cache_stats llama_context::moe_cache_stats() const {
+    return moe_cache ? moe_cache->stats() : llama_moe_cache_stats{};
+}
+
+llama_moe_cache_stats llama_get_moe_cache_stats(const llama_context * ctx) {
+    return ctx->moe_cache_stats();
+}
+
 size_t llama_context::moe_cache_borrow_size(ggml_backend_dev_t dev) const {
     return moe_cache ? moe_cache->borrow_size(dev) : 0;
 }

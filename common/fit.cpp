@@ -181,7 +181,8 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
         uint32_t * n_ctx_train,
         uint32_t * n_ctx,
         ggml_log_level log_level,
-        common_fit_compute * compute) {
+        common_fit_compute * compute,
+        llama_moe_cache_stats * moe) {
     common_fit_log_scope log_scope(log_level);
 
     llama_model_params mparams_copy = *mparams;
@@ -203,6 +204,13 @@ std::vector<common_memory_breakdown_row> common_fit_measure(
     }
     if (n_ctx) {
         *n_ctx = llama_n_ctx(ctx.get());
+    }
+
+    if (moe) {
+        *moe = llama_get_moe_cache_stats(ctx.get());
+        if (mparams->load_mode != LLAMA_LOAD_MODE_MMAP || !llama_supports_mmap()) {
+            moe->expert_bytes = 0;
+        }
     }
 
     if (compute) {

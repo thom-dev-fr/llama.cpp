@@ -1,6 +1,7 @@
 #pragma once
 
 #include "json.h"
+#include "src/llama-ext.h"
 
 #include <string>
 #include <vector>
@@ -18,6 +19,7 @@ struct runtime_caps {
 
     // Values copied from server_context_meta after a load.
     struct runtime_flags {
+        llama_moe_cache_stats moe;
         bool has_mtmd             = false;
         bool inp_image            = false;
         bool inp_audio            = false;

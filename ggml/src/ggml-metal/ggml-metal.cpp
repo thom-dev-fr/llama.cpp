@@ -954,6 +954,9 @@ static ggml_backend_dev_t ggml_backend_metal_reg_device_get(ggml_backend_reg_t r
 }
 
 static ggml_backend_feature g_ggml_backend_metal_features[] = {
+    // ggml_metal_set_tensor_async uses newBufferWithBytes. The GPU reads a
+    // private copy, so the caller can reuse the source as soon as it returns.
+    { "ASYNC_SET_COPIES_SOURCE", "1" },
 #if defined(GGML_METAL_EMBED_LIBRARY)
     { "EMBED_LIBRARY", "1" },
 #endif
