@@ -2,6 +2,7 @@
 #include "log.h"
 #include "json.h"
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdarg>
@@ -14,7 +15,7 @@
 #include <vector>
 #include <algorithm>
 
-int common_log_verbosity_thold = LOG_DEFAULT_LLAMA;
+static std::atomic<int> common_log_verbosity_thold{LOG_DEFAULT_LLAMA};
 
 int common_log_get_verbosity_thold(void) {
     return common_log_verbosity_thold;
