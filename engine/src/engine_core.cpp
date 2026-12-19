@@ -16,21 +16,14 @@
 namespace llama_engine {
 
 std::once_flag   engine_core::backend_once;
-std::atomic<int> engine_core::log_verbosity{2}; // default: warnings + errors
 
 void engine_core::set_log_verbosity(int level) {
-    log_verbosity.store(level);
     common_log_set_verbosity_thold(level);
-    llama_log_set([](ggml_log_level level, const char * text, void * /*user_data*/) {
-        // Route everything through common_log so common_log_set_verbosity_thold
-        // controls filtering uniformly.
-        common_log_add(common_log_main(), level, "%s", text);
-    }, nullptr);
 }
 
 void engine_core::ensure_backend_initialized() {
     std::call_once(backend_once, []() {
-        set_log_verbosity(log_verbosity.load());
+        llama_log_set(common_log_default_callback, nullptr);
         ggml_backend_load_all();
         llama_backend_init();
     });
@@ -44,7 +37,8 @@ engine_core::~engine_core() {
 }
 
 void engine_core::set_error(std::string msg) {
-    last_error_ = std::move(msg);
+    std::lock_guard<std::mutex> lock(error_mtx);
+    errors[std::this_thread::get_id()] = std::move(msg);
 }
 
 llama_engine_state engine_core::state() const {
@@ -53,10 +47,18 @@ llama_engine_state engine_core::state() const {
 
 bool engine_core::is_mtp_active() const {
     std::lock_guard<std::mutex> lock(mtx);
-    if (!last_params.has_value()) return false;
-    const auto & types = last_params->speculative.types;
-    return std::find(types.begin(), types.end(),
-                     COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != types.end();
+    return lifecycle.state() == LLAMA_ENGINE_STATE_READY && mtp_active;
+}
+
+// The server can discard a draft context after loading it. Only the slots know if it is in use.
+static bool slots_can_speculate(server_context & ctx) {
+    auto reader = ctx.get_response_reader();
+    server_task task(SERVER_TASK_TYPE_SLOT_GET);
+    task.id = reader.get_new_id();
+    reader.post_task(std::move(task));
+    auto result = reader.next([] { return false; });
+    const auto * slots = dynamic_cast<const server_task_result_slots *>(result.get());
+    return slots && !slots->slots_data.empty() && slots->slots_data.at(0).value("speculative", false);
 }
 
 llama_engine_status engine_core::get_capabilities(std::string & out_json) {
@@ -71,8 +73,9 @@ llama_engine_status engine_core::get_capabilities(std::string & out_json) {
 }
 
 const char * engine_core::last_error() {
-    std::lock_guard<std::mutex> lock(mtx);
-    return last_error_.empty() ? nullptr : last_error_.c_str();
+    std::lock_guard<std::mutex> lock(error_mtx);
+    auto it = errors.find(std::this_thread::get_id());
+    return it == errors.end() || it->second.empty() ? nullptr : it->second.c_str();
 }
 
 llama_engine_status engine_core::load(const llama_engine_config & cfg) {
@@ -107,18 +110,12 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
     }
 
     lifecycle.enter_loading(from_resume);
-    last_error_.clear();
+    set_error({});
 
     ensure_backend_initialized();
 
-    // Wire the load-progress callback through Engine Lifecycle's progress
-    // hook. The void* points at the lifecycle, so Engine Core never
-    // participates in the cancellation read.
-    auto hook = lifecycle.progress_hook();
-    last_params->load_progress_callback           = hook.callback;
-    last_params->load_progress_callback_user_data = hook.user_data;
-
-    auto new_ctx    = std::make_unique<server_context>();
+    auto new_ctx = std::make_unique<server_context>();
+    lifecycle.watch_load(*new_ctx);
     auto new_routes = std::make_shared<server_routes>(*last_params, *new_ctx);
 
     // Drop the lock during load_model(); it synchronously initialises the
@@ -136,6 +133,12 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
     } catch (...) {
         err = "unknown exception while loading model";
     }
+
+    // load_model copies its temporary progress callback and context pointers back to params.
+    last_params->load_progress_callback           = nullptr;
+    last_params->load_progress_callback_user_data = nullptr;
+    last_params->speculative.draft.ctx_tgt       = nullptr;
+    last_params->speculative.draft.ctx_dft       = nullptr;
 
     lock.lock();
 
@@ -177,7 +180,6 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
         caps_json = runtime_caps::runtime_document(runtime_caps::chat_template_section(
             meta->chat_template_caps, !last_params->chat_template.empty()), flags);
     }
-    vocab  = llama_model_get_vocab(llama_get_model(ctx->get_llama_context()));
     routes->update_meta(*ctx);
 
     // pause() may have arrived during the gap between load_model() returning
@@ -190,21 +192,23 @@ llama_engine_status engine_core::load_from_params_locked(std::unique_lock<std::m
         return LLAMA_ENGINE_ERR_CANCELLED;
     }
 
+    const auto & types = last_params->speculative.types;
+    const bool mtp = std::find(types.begin(), types.end(), COMMON_SPECULATIVE_TYPE_DRAFT_MTP) != types.end();
+    awake_guard awake;
+    if (mtp) {
+        awake.acquire(*ctx, *last_params);
+    }
     loop_thread = std::thread([this]() { ctx->start_loop(); });
+    mtp_active = mtp && slots_can_speculate(*ctx);
 
     lifecycle.complete_load_success();
     return LLAMA_ENGINE_OK;
 }
 
 void engine_core::teardown_locked(std::unique_lock<std::mutex> & lock, const char * reason) {
-    // Drain in-flight chat work before destroying ctx/routes. The drain
-    // releases the registry's own mutex during the bounded wait; we drop
-    // ours too because preempt callbacks acquire per-stream mutexes.
+    registry.cancel_all();
     auto session = std::move(realtime);
     lock.unlock();
-    registry.preempt_all_and_drain([](stream_handle * s) {
-        chat_route_adapter::stream_preempt(s);
-    });
     // no deadline here: a realtime worker uses ctx until it returns
     if (session) {
         session->terminate(reason);
@@ -219,14 +223,13 @@ void engine_core::teardown_locked(std::unique_lock<std::mutex> & lock, const cha
         if (loop_thread.joinable()) {
             loop_thread.join();
         }
-        // a request or stream open that outlived the drain deadline still uses ctx
+        // Release all response readers before their queues.
         registry.wait_upstream_idle();
         lock.lock();
         routes.reset();
         meta.reset();
         caps_json.clear();
         ctx.reset();
-        vocab = nullptr;
     }
 }
 
@@ -264,7 +267,7 @@ llama_engine_status engine_core::pause() {
 
     if (s == LLAMA_ENGINE_STATE_LOADING || s == LLAMA_ENGINE_STATE_RESUMING) {
         // Preempt an in-flight load (initial load or resume()). Signal the
-        // progress callback to abort and wait until the loading thread
+        // server load callback to abort and wait until the loading thread
         // flips state to a terminal value.
         lifecycle.request_pause_preemption();
         lifecycle.wait_until_pause_resolved(lock);
@@ -309,19 +312,30 @@ llama_engine_status engine_core::resume() {
     return load_from_params_locked(lock, /*from_resume=*/true);
 }
 
+void engine_core::awake_guard::acquire(server_context & ctx, const common_params & params) {
+    if (params.sleep_idle_seconds >= 0) {
+        // Pin the model before admission releases mtx. A sleeping queue cannot wake after terminate().
+        queue = &ctx.get_response_reader().queue_tasks;
+        queue->wait_until_no_sleep();
+    }
+}
+
+engine_core::awake_guard::~awake_guard() {
+    if (queue) {
+        queue->release_inflight();
+    }
+}
+
 llama_engine_status engine_core::tokenize(const std::string & text, bool add_special,
                                           std::vector<int32_t> & out)
 {
     std::unique_lock<std::mutex> lock(mtx);
-    if (lifecycle.state() != LLAMA_ENGINE_STATE_READY) {
-        if (lifecycle.state() == LLAMA_ENGINE_STATE_PAUSED) {
-            auto st = load_from_params_locked(lock, /*from_resume=*/true);
-            if (st != LLAMA_ENGINE_OK) return st;
-        } else {
-            set_error("engine not loaded");
-            return LLAMA_ENGINE_ERR_NOT_LOADED;
-        }
-    }
+    auto st = admit_ready_locked(lock, /*uses_slot=*/false);
+    if (st != LLAMA_ENGINE_OK) return st;
+
+    awake_guard awake;
+    awake.acquire(*ctx, *last_params);
+    const auto * vocab = llama_model_get_vocab(llama_get_model(ctx->get_llama_context()));
     try {
         auto tokens = common_tokenize(vocab, text, add_special, /*parse_special=*/true);
         out.assign(tokens.begin(), tokens.end());
@@ -336,15 +350,12 @@ llama_engine_status engine_core::detokenize(const std::vector<int32_t> & tokens,
                                             std::string & out)
 {
     std::unique_lock<std::mutex> lock(mtx);
-    if (lifecycle.state() != LLAMA_ENGINE_STATE_READY) {
-        if (lifecycle.state() == LLAMA_ENGINE_STATE_PAUSED) {
-            auto st = load_from_params_locked(lock, /*from_resume=*/true);
-            if (st != LLAMA_ENGINE_OK) return st;
-        } else {
-            set_error("engine not loaded");
-            return LLAMA_ENGINE_ERR_NOT_LOADED;
-        }
-    }
+    auto st = admit_ready_locked(lock, /*uses_slot=*/false);
+    if (st != LLAMA_ENGINE_OK) return st;
+
+    awake_guard awake;
+    awake.acquire(*ctx, *last_params);
+    const auto * vocab = llama_model_get_vocab(llama_get_model(ctx->get_llama_context()));
     try {
         std::vector<llama_token> toks(tokens.begin(), tokens.end());
         out = common_detokenize(vocab, toks, /*special=*/true);
@@ -393,6 +404,7 @@ llama_engine_status engine_core::admit_request_locked(std::unique_lock<std::mute
     auto st = admit_ready_locked(lock, uses_slot);
     if (st != LLAMA_ENGINE_OK) return st;
 
+    out.awake.acquire(*ctx, *last_params);
     out.routes = routes;
     out.guard = registry.track_request(&req);
     return LLAMA_ENGINE_OK;
@@ -405,7 +417,9 @@ llama_engine_status engine_core::admit_stream_locked(std::unique_lock<std::mutex
     auto st = admit_ready_locked(lock, /*uses_slot=*/true);
     if (st != LLAMA_ENGINE_OK) return st;
 
+    out.awake.acquire(*ctx, *last_params);
     out.routes = routes;
+    out.guard = registry.track_stream_call();
     registry.add_stream(handle.get());
     out.handle = std::move(handle);
     return LLAMA_ENGINE_OK;
@@ -542,10 +556,9 @@ void engine_core::stream_cancel(stream_handle * s) {
 
 void engine_core::stream_close(stream_handle * s) {
     if (s == nullptr) return;
-    // Unregister from the Inflight Registry first so a concurrent
-    // preempt_all_and_drain() can observe the count drop.
+    chat_route_adapter::stream_preempt(s);
     registry.remove_stream(s);
-    chat_route_adapter::stream_close(s);
+    delete s;
 }
 
 llama_engine_status engine_core::realtime_open(const std::string & config_json,

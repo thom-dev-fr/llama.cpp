@@ -6,10 +6,12 @@
 #include <condition_variable>
 #include <mutex>
 
+struct server_context;
+
 namespace llama_engine {
 
 // **Engine Lifecycle** — owns the model-loading state machine, the
-// preemption flags observed by the llama.cpp progress callback during
+// preemption flags observed by server load events during
 // load/resume, and the lifecycle CV used to wait for pause-preempt resolution.
 //
 // Locking model: Engine Lifecycle does NOT own a mutex. It shares the
@@ -70,20 +72,7 @@ public:
     void clear_load_preemption();
     void wait_until_pause_resolved(std::unique_lock<std::mutex> & lock);
 
-    // llama.cpp `load_progress_callback` bridge.
-    //
-    // The callback is invoked every ~1% of loaded tensor data and returns
-    // false to abort the load cleanly. Engine Core plugs `progress_hook()`'s
-    // pair directly into `common_params.load_progress_callback` /
-    // `_user_data`; the void* points at this lifecycle instance, so Engine
-    // Core never participates in the cancellation read.
-    struct load_progress_hook {
-        bool (*callback)(float progress, void * user_data);
-        void * user_data;
-    };
-    load_progress_hook progress_hook();
-
-    // Used by `progress_hook()`'s thunk. Lock-free.
+    void watch_load(server_context & ctx) const;
     bool should_continue_loading() const;
 
 private:

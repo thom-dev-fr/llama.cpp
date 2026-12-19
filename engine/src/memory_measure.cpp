@@ -168,7 +168,7 @@ static uint64_t measure_mtp_draft(const common_params & params, uint32_t n_ctx_m
 
     common_fit_compute draft;
     const auto rows = common_fit_measure(params_dft.model.get_paths(), &mparams_dft, &cparams_dft,
-                                         nullptr, nullptr, GGML_LOG_LEVEL_ERROR, &draft);
+                                         nullptr, nullptr, GGML_LOG_LEVEL_DEBUG, &draft);
     return memory_measure::draft_bytes(rows, has_draft, main, draft);
 }
 
@@ -243,7 +243,7 @@ llama_engine_status memory_measure::measure(const llama_engine_config & cfg,
             mparams = common_model_params_to_llama(params);
             cparams = common_context_params_to_llama(params);
             m.rows = common_fit_measure(params.model.get_paths(), &mparams, &cparams,
-                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_ERROR, cfg.enable_mtp ? &main : nullptr, &m.moe);
+                                        &m.n_ctx_train, &m.n_ctx, GGML_LOG_LEVEL_DEBUG, cfg.enable_mtp ? &main : nullptr, &m.moe);
         } catch (const std::exception & e) {
             error = std::string("memory measurement failed: ") + e.what();
             return LLAMA_ENGINE_ERR_LOAD_FAILED;

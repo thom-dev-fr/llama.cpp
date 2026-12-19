@@ -21,8 +21,6 @@ using llama_engine::realtime_session;
 
 struct llama_engine_t {
     engine_core core;
-    // Buffer returned by llama_engine_last_error(), kept alive until the next call.
-    std::string last_error_buf;
 };
 
 struct llama_engine_stream_t {
@@ -217,20 +215,17 @@ extern "C" bool llama_engine_is_mtp_active(llama_engine_t * engine) {
 
 extern "C" const char * llama_engine_last_error(llama_engine_t * engine) {
     if (!engine) return nullptr;
-    const char * msg = engine->core.last_error();
-    if (!msg) return nullptr;
-    engine->last_error_buf = msg;
-    return engine->last_error_buf.c_str();
+    return engine->core.last_error();
 }
 
 extern "C" void llama_engine_set_log_level(llama_engine_log_level level) {
     int verbosity = 0;
     switch (level) {
         case LLAMA_ENGINE_LOG_OFF:     verbosity = -1; break;
-        case LLAMA_ENGINE_LOG_ERROR:   verbosity = 0;  break;
-        case LLAMA_ENGINE_LOG_WARNING: verbosity = 1;  break;
-        case LLAMA_ENGINE_LOG_INFO:    verbosity = 2;  break;
-        case LLAMA_ENGINE_LOG_DEBUG:   verbosity = 4;  break;
+        case LLAMA_ENGINE_LOG_ERROR:   verbosity = LOG_LEVEL_ERROR; break;
+        case LLAMA_ENGINE_LOG_WARNING: verbosity = LOG_LEVEL_WARN; break;
+        case LLAMA_ENGINE_LOG_INFO:    verbosity = LOG_LEVEL_INFO; break;
+        case LLAMA_ENGINE_LOG_DEBUG:   verbosity = LOG_LEVEL_DEBUG; break;
     }
     engine_core::set_log_verbosity(verbosity);
 }

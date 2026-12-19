@@ -95,6 +95,7 @@ typedef struct {
     const char * extra_json;                 // optional, NULL or JSON object merged into common_params
 } llama_engine_config;
 
+// Close chat and speech streams and finish all calls before destroying the engine.
 // Creation / destruction. Backend initialization is lazy and happens once on
 // first real model load/resume, not during engine creation.
 llama_engine_t * llama_engine_create(void);
@@ -110,8 +111,8 @@ llama_engine_status llama_engine_unload(llama_engine_t * engine);
 //   - from READY:     transitions through PAUSING and tears down synchronously.
 //                     In-flight requests and open streams end with
 //                     LLAMA_ENGINE_ERR_CANCELLED, unload() does the same.
-//   - from LOADING:   preempts the in-flight load via the llama.cpp model
-//                     load progress callback. The call blocks until the
+//   - from LOADING:   preempts the in-flight load on a server progress
+//                     event. The call blocks until the
 //                     loading thread observes the cancellation; the concurrent
 //                     llama_engine_load() call returns
 //                     LLAMA_ENGINE_ERR_CANCELLED. This lets callers preempt a
@@ -406,8 +407,8 @@ llama_engine_status llama_engine_measure_memory(
 // Returns false when the engine is not loaded, or when `engine` is NULL.
 bool llama_engine_is_mtp_active(llama_engine_t * engine);
 
-// Retrieve the most recent error message attached to `engine`.
-// Returned pointer is valid until the next call on `engine`.
+// Retrieve the most recent error on this thread for this engine.
+// The pointer is valid until the next call on this thread or engine destruction.
 // Returns NULL if there is no pending error.
 const char * llama_engine_last_error(llama_engine_t * engine);
 

@@ -1,6 +1,7 @@
 #include "params_translator.hpp"
 
 #include "llama.h"
+#include "log.h"
 
 #include <stdexcept>
 #include <thread>
@@ -59,7 +60,6 @@ void params_translator::apply_extra_json(common_params & params, const json & ex
     if (extra.contains("warmup"))                     params.warmup                       = extra.at("warmup").get<bool>();
     // false loads the typed config as is, like -fit off: no context or layer change at load time
     if (extra.contains("fit_params"))                 params.fit_params                   = extra.at("fit_params").get<bool>();
-    if (extra.contains("verbosity"))                  params.verbosity                    = extra.at("verbosity").get<int32_t>();
     if (extra.contains("image_min_tokens"))           params.image_min_tokens             = extra.at("image_min_tokens").get<int>();
     if (extra.contains("image_max_tokens"))           params.image_max_tokens             = extra.at("image_max_tokens").get<int>();
     if (extra.contains("mtmd_batch_max_tokens"))      params.mtmd_batch_max_tokens        = extra.at("mtmd_batch_max_tokens").get<int>();
@@ -208,6 +208,8 @@ common_params params_translator::translate(const llama_engine_config & cfg) {
     p.speculative.draft.cache_type_k = p.cache_type_k;
     p.speculative.draft.cache_type_v = p.cache_type_v;
     p.sleep_idle_seconds = cfg.idle_pause_seconds;
+    // Let llama_engine_set_log_level filter logs. Fitting must not replace the global logger.
+    p.verbosity = LOG_LEVEL_DEBUG;
 
     // Multi-Token Prediction speculative decoding.
     // When enabled we make `types` contain *exactly* DRAFT_MTP; upstream

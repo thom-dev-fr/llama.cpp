@@ -9,6 +9,7 @@
 #include "server-context.h"
 
 #include <atomic>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -86,12 +87,25 @@ public:
                                       std::shared_ptr<realtime_session> & out);
 
 private:
+    struct awake_guard {
+        server_queue * queue = nullptr;
+
+        awake_guard() = default;
+        awake_guard(const awake_guard &) = delete;
+        awake_guard & operator=(const awake_guard &) = delete;
+        ~awake_guard();
+        void acquire(server_context & ctx, const common_params & params);
+    };
+
     struct admitted_request {
-        std::shared_ptr<server_routes> routes;
         inflight_registry::request_guard guard;
+        awake_guard awake;
+        std::shared_ptr<server_routes> routes;
     };
 
     struct admitted_stream {
+        inflight_registry::stream_call_guard guard;
+        awake_guard awake;
         std::shared_ptr<server_routes> routes;
         std::unique_ptr<stream_handle> handle;
     };
@@ -126,7 +140,8 @@ private:
 
     engine_lifecycle  lifecycle;
     inflight_registry registry;
-    std::string       last_error_;
+    std::mutex error_mtx;
+    std::map<std::thread::id, std::string> errors;
 
     std::optional<common_params>           last_params;
     std::unique_ptr<server_context>        ctx;
@@ -134,12 +149,11 @@ private:
     std::thread                            loop_thread;
     std::unique_ptr<server_context_meta>   meta;
     std::string                            caps_json;
+    bool                                   mtp_active = false;
     // the realtime session, its worker may still use ctx: joined before ctx goes
     std::shared_ptr<realtime_session>      realtime;
-    const llama_vocab *                    vocab = nullptr;
 
     static std::once_flag     backend_once;
-    static std::atomic<int>   log_verbosity;
 };
 
 } // namespace llama_engine

@@ -1,4 +1,7 @@
 #include "engine_lifecycle.hpp"
+#include "server-context.h"
+
+#include <stdexcept>
 
 namespace llama_engine {
 
@@ -76,14 +79,13 @@ bool engine_lifecycle::should_continue_loading() const {
     return !cancel_load_.load();
 }
 
-engine_lifecycle::load_progress_hook engine_lifecycle::progress_hook() {
-    return load_progress_hook{
-        [](float /*progress*/, void * ud) -> bool {
-            auto * self = static_cast<engine_lifecycle *>(ud);
-            return self->should_continue_loading();
-        },
-        this,
-    };
+void engine_lifecycle::watch_load(server_context & ctx) const {
+    // server_context replaces common_params' progress callback. Its C++ state callback is synchronous.
+    ctx.set_state_callback([this](server_state state, const json &) {
+        if (state == SERVER_STATE_LOADING && !should_continue_loading()) {
+            throw std::runtime_error("load cancelled by pause()");
+        }
+    });
 }
 
 } // namespace llama_engine

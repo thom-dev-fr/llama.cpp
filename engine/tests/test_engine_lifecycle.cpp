@@ -8,6 +8,7 @@
 #include <chrono>
 #include <future>
 #include <mutex>
+#include <stdexcept>
 #include <thread>
 
 using llama_engine::engine_lifecycle;
@@ -99,18 +100,6 @@ static void test_request_pause_aborts_progress_callback() {
     EXPECT(lc.should_continue_loading());
 }
 
-static void test_progress_hook_thunk() {
-    CASE("progress_hook bridges to should_continue_loading without engine_core");
-    engine_lifecycle lc;
-    auto hook = lc.progress_hook();
-
-    lc.enter_loading(false);
-    EXPECT_EQ(hook.callback(0.5f, hook.user_data), true);
-
-    lc.request_pause_preemption();
-    EXPECT_EQ(hook.callback(0.6f, hook.user_data), false);
-}
-
 static void test_pause_during_load_unblocks_after_terminal() {
     CASE("wait_until_pause_resolved unblocks once a terminal state is reached");
     engine_lifecycle lc;
@@ -160,6 +149,59 @@ static void test_terminate_before_start_loop() {
     loop.join();
 }
 
+static void test_wake_immediately_idle_queue() {
+    CASE("a zero idle timeout cannot put the queue back to sleep before the waiter returns");
+    server_queue queue;
+    std::promise<void> asleep;
+    auto ready = asleep.get_future();
+    queue.on_update_slots([] {});
+    queue.on_sleeping_state([&](bool sleeping) {
+        if (sleeping) {
+            asleep.set_value();
+        }
+    });
+    std::thread loop([&] { queue.start_loop(0); });
+    ready.wait();
+    queue.wait_until_no_sleep();
+    EXPECT(!queue.is_sleeping());
+    queue.terminate();
+    queue.release_inflight();
+    loop.join();
+}
+
+static void test_server_load_cancellation() {
+    CASE("pause interrupts the first server load event before model access");
+    engine_lifecycle lc;
+    server_context ctx;
+    common_params params;
+    lc.enter_loading(false);
+    lc.watch_load(ctx);
+    lc.request_pause_preemption();
+    bool cancelled = false;
+    try {
+        ctx.load_model(params);
+    } catch (const std::runtime_error & e) {
+        cancelled = std::string(e.what()) == "load cancelled by pause()";
+    }
+    EXPECT(cancelled);
+}
+
+static void test_concurrent_errors() {
+    CASE("another thread cannot replace the caller's error");
+    auto * engine = llama_engine_create();
+    EXPECT_EQ(llama_engine_pause(engine), LLAMA_ENGINE_ERR_NOT_LOADED);
+    const std::string first = llama_engine_last_error(engine);
+    std::string other;
+    std::thread worker([&]() {
+        llama_engine_resume(engine);
+        other = llama_engine_last_error(engine);
+    });
+    worker.join();
+    EXPECT(!other.empty() && other != first);
+    EXPECT_EQ(first, std::string(llama_engine_last_error(engine)));
+    llama_engine_destroy(engine);
+}
+
 void run_engine_lifecycle_tests() {
     std::fprintf(stderr, "EngineLifecycle:\n");
     test_initial_state_is_unloaded();
@@ -167,7 +209,9 @@ void run_engine_lifecycle_tests() {
     test_intent_named_transitions();
     test_consume_pause_preemption_is_one_shot();
     test_request_pause_aborts_progress_callback();
-    test_progress_hook_thunk();
     test_pause_during_load_unblocks_after_terminal();
     test_terminate_before_start_loop();
+    test_wake_immediately_idle_queue();
+    test_server_load_cancellation();
+    test_concurrent_errors();
 }

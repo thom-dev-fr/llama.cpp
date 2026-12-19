@@ -379,6 +379,13 @@ int main(int argc, char ** argv) {
 
     test_probe_chat_capabilities(&cfg);
 
+    llama_engine_config missing = cfg;
+    missing.model_path = "/nonexistent/model.gguf";
+    missing.enable_mtp = true;
+    missing.extra_json = "{\"fit_params\":false}";
+    EXPECT_STATUS(llama_engine_load(engine, &missing), LLAMA_ENGINE_ERR_LOAD_FAILED);
+    EXPECT(!llama_engine_is_mtp_active(engine));
+
     EXPECT_STATUS(llama_engine_load(engine, &cfg), LLAMA_ENGINE_OK);
     if (llama_engine_get_state(engine) != LLAMA_ENGINE_STATE_READY) {
         const char * err = llama_engine_last_error(engine);
@@ -399,6 +406,14 @@ int main(int argc, char ** argv) {
     test_pause_resume(engine);
     test_unload(engine, &cfg);
 
+    // The server can release the vocabulary between any two operations.
+    cfg.idle_pause_seconds = 0;
+    EXPECT_STATUS(llama_engine_load(engine, &cfg), LLAMA_ENGINE_OK);
+    test_tokens(engine);
+    test_tokens(engine);
+    EXPECT_STATUS(llama_engine_unload(engine), LLAMA_ENGINE_OK);
+
+    cfg.idle_pause_seconds = -1;
     // destroy must also tear down a loaded engine
     EXPECT_STATUS(llama_engine_load(engine, &cfg), LLAMA_ENGINE_OK);
     llama_engine_destroy(engine);

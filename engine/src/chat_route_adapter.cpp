@@ -268,9 +268,6 @@ static llama_engine_status open_registered_stream_impl(
 
     stream_handle * raw = handle.get();
 
-    // declared before `response`: the teardown waits for it while upstream objects live here
-    auto upstream_call = registry.track_stream_call();
-
     server_http_res_ptr response;
     try {
         response = handler(*handle->request);
@@ -371,19 +368,6 @@ llama_engine_status chat_route_adapter::open_registered_stream(
         out_stream,
         set_error,
         "chat completion");
-}
-
-llama_engine_status chat_route_adapter::open_stream(
-    const std::shared_ptr<server_routes> & routes,
-    const std::string & request_json,
-    inflight_registry & registry,
-    stream_handle ** out_stream,
-    const set_error_fn & set_error)
-{
-    auto handle = make_stream_handle(request_json);
-    stream_handle * raw = handle.get();
-    registry.add_stream(raw);
-    return open_registered_stream(routes, registry, std::move(handle), out_stream, set_error);
 }
 
 // the /tts body with the output format the engine reads
@@ -515,6 +499,13 @@ llama_engine_status chat_route_adapter::stream_next(stream_handle * s,
 
     std::unique_lock<std::mutex> lock(s->mtx);
 
+    if (s->cancelled.load()) {
+        out_done = true;
+        s->response.reset();
+        s->request.reset();
+        return LLAMA_ENGINE_ERR_CANCELLED;
+    }
+
     auto emit_payload = [&]() -> llama_engine_status {
         out_chunk = std::move(s->pending_chunks.front());
         s->pending_chunks.pop_front();
@@ -555,16 +546,15 @@ llama_engine_status chat_route_adapter::stream_next(stream_handle * s,
         return LLAMA_ENGINE_OK;
     }
 
-    if (s->cancelled.load()) {
-        out_done = true;
-        s->response.reset();
-        s->request.reset();
-        return LLAMA_ENGINE_ERR_CANCELLED;
-    }
-
     while (s->response) {
         std::string frame;
         bool has_next = s->response->next(frame);
+        if (s->cancelled.load()) {
+            out_done = true;
+            s->response.reset();
+            s->request.reset();
+            return LLAMA_ENGINE_ERR_CANCELLED;
+        }
         bool saw_done = false;
         if (s->audio) {
             if (!frame.empty()) {
@@ -610,18 +600,6 @@ void chat_route_adapter::stream_cancel(stream_handle * s) {
     s->response.reset();
     s->request.reset();
     s->pending_chunks.clear();
-}
-
-void chat_route_adapter::stream_close(stream_handle * s) {
-    if (s == nullptr) return;
-    s->cancelled.store(true);
-    {
-        std::lock_guard<std::mutex> stream_lock(s->mtx);
-        s->response.reset();
-        s->request.reset();
-        s->pending_chunks.clear();
-    }
-    delete s;
 }
 
 void chat_route_adapter::stream_preempt(stream_handle * s) {

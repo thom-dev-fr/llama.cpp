@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <string>
 
 static int g_total    = 0;
@@ -48,7 +49,12 @@ int main(int argc, char ** argv) {
 
     char * out = nullptr;
     char * err = nullptr;
+    // Both paths fit the model. Neither may replace the logger used by the other.
+    auto * engine = llama_engine_create();
+    auto load = std::async(std::launch::async, [&] { return llama_engine_load(engine, &cfg); });
     EXPECT(llama_engine_measure_memory(&cfg, &out, &err) == LLAMA_ENGINE_OK);
+    EXPECT(load.get() == LLAMA_ENGINE_OK);
+    llama_engine_destroy(engine);
     if (!out) {
         std::fprintf(stderr, "measure failed: %s\n", err ? err : "(no error)");
         llama_engine_free_string(err);

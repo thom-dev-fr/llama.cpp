@@ -78,13 +78,6 @@ public:
         stream_handle ** out_stream,
         const set_error_fn & set_error);
 
-    static llama_engine_status open_stream(
-        const std::shared_ptr<server_routes> & routes,
-        const std::string & request_json,
-        inflight_registry & registry,
-        stream_handle ** out_stream,
-        const set_error_fn & set_error);
-
     static llama_engine_status stream_next(stream_handle * stream,
                                            std::string & out_chunk,
                                            bool & out_done,
@@ -118,7 +111,6 @@ public:
     static pcm_format parse_pcm_format(const std::string & content_type);
 
     static void stream_cancel(stream_handle * stream);
-    static void stream_close(stream_handle * stream);
     static void stream_preempt(stream_handle * stream);
 };
 
