@@ -32,6 +32,10 @@ class common_params_fit_exception : public std::runtime_error {
 // RAII: send llama logs below min_level to the debug log
 struct common_fit_log_scope {
     common_fit_log_scope(ggml_log_level min_level) : min_level(min_level) {
+        // Leave the process-wide logger alone when there is nothing to filter.
+        if (min_level <= GGML_LOG_LEVEL_DEBUG) {
+            return;
+        }
         llama_log_get(&original_logger.callback, &original_logger.user_data);
         llama_log_set([](ggml_log_level level, const char * text, void * user_data) {
             const common_fit_log_scope * self = (const common_fit_log_scope *) user_data;
@@ -41,7 +45,9 @@ struct common_fit_log_scope {
     }
 
     ~common_fit_log_scope() {
-        llama_log_set(original_logger.callback, original_logger.user_data);
+        if (min_level > GGML_LOG_LEVEL_DEBUG) {
+            llama_log_set(original_logger.callback, original_logger.user_data);
+        }
     }
 
     common_fit_log_scope(const common_fit_log_scope &) = delete;
