@@ -110,6 +110,8 @@ void server_queue::pop_deferred_tasks(int id_slot) {
 
 void server_queue::wait_until_no_sleep() {
     std::unique_lock<std::mutex> lock(mutex_tasks);
+    // Keep the queue awake while the waiter reacquires the lock, even at zero idle time.
+    n_inflight++;
     if (sleeping) {
         if (!req_stop_sleeping) {
             QUE_DBG("%s", "requesting to stop sleeping\n");
@@ -121,7 +123,6 @@ void server_queue::wait_until_no_sleep() {
             return !sleeping;
         });
     }
-    n_inflight++;
 }
 
 void server_queue::release_inflight() {
