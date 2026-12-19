@@ -68,13 +68,7 @@ extension LlamaLanguageModel {
             streamingInto channel: LanguageModelExecutorGenerationChannel
         ) async throws {
             let runtime = model.runtimeStorage.runtime
-            let engine: LlamaEngine
-            do {
-                engine = try await runtime.beginGeneration()
-            } catch {
-                throw Self.mappedError(error)
-            }
-
+            let stream: EngineStream
             do {
                 if let description = configuration.reasoningEffortMapping.unsupportedLevelDescription(
                     for: request.contextOptions.reasoningLevel
@@ -93,7 +87,12 @@ extension LlamaLanguageModel {
                     LlamaLanguageModelError.invalidRequest(description)
                 }
 
-                let stream = try await engine.chatCompletionStream(requestJSON: requestJSON)
+                stream = try await runtime.beginGeneration(requestJSON: requestJSON)
+            } catch {
+                throw Self.mappedError(error)
+            }
+
+            do {
                 try await LlamaOpenAICompatibleGenerationStreamProcessor.processJSONStrings(
                     stream,
                     into: channel,

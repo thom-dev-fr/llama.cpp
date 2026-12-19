@@ -1,6 +1,8 @@
 import Foundation
 import FoundationModels
 import Testing
+import LlamaEngine
+@testable import LlamaLanguageModel
 @testable import LlamaOpenAICompatible
 
 struct GenerationRequestTests {
@@ -124,7 +126,7 @@ struct GenerationRequestTests {
         guard #available(iOS 27.0, macOS 27.0, *) else { return }
         let schema = try JSONDecoder().decode(
             GenerationSchema.self,
-            from: Data(#"{\"title\":\"Weather\",\"type\":\"object\",\"properties\":{}}"#.utf8)
+            from: Data(#"{"title":"Weather","type":"object","properties":{}}"#.utf8)
         )
         let request = LlamaOpenAICompatibleChatCompletionRequest(
             model: "test-model",
@@ -211,12 +213,50 @@ struct GenerationRequestTests {
         }
         let channel = LanguageModelExecutorGenerationChannel()
 
-        try await LlamaOpenAICompatibleGenerationStreamProcessor.process(chunks, into: channel)
-
-        var iterator = channel.makeAsyncIterator()
-        for _ in 0..<6 {
-            _ = try #require(await iterator.next())
+        let reader = Task {
+            var count = 0
+            for try await _ in channel { count += 1 }
+            return count
         }
+        defer { reader.cancel() }
+        try await LlamaOpenAICompatibleGenerationStreamProcessor.process(chunks, into: channel)
+        reader.cancel()
+        #expect(try await reader.value == 6)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LLAMA_ENGINE_TEST_MODEL"] != nil))
+    func backgroundCancelsGenerationAndForegroundResumes() async throws {
+        guard #available(iOS 27.0, macOS 27.0, *) else { return }
+        let path = try #require(ProcessInfo.processInfo.environment["LLAMA_ENGINE_TEST_MODEL"])
+        let config = ModelConfig(modelPath: URL(fileURLWithPath: path), contextSize: 256, gpuLayers: 0, cpuThreads: 2)
+        let runtime = LlamaLanguageModelRuntime(configuration: .init(name: "test", configuration: config))
+        let request = #"{"messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":8,"stream":true}"#
+
+        async let prewarm: Void = runtime.prewarm()
+        let stream = try await runtime.beginGeneration(requestJSON: request)
+        await prewarm
+        await runtime.pauseForBackground()
+        #expect(await runtime.availability() == .paused)
+        do {
+            var iterator = stream.makeAsyncIterator()
+            _ = try await iterator.next()
+            Issue.record("The background transition must cancel the active stream")
+        } catch LlamaError.cancelled {}
+        await runtime.endGeneration()
+        do {
+            _ = try await runtime.beginGeneration(requestJSON: request)
+            Issue.record("A new generation must be rejected in the background")
+        } catch LlamaError.cancelled {}
+        #expect(await runtime.availability() == .paused)
+
+        await runtime.resumeForForeground()
+        #expect(await runtime.availability() == .ready)
+        let resumed = try await runtime.beginGeneration(requestJSON: request)
+        var iterator = resumed.makeAsyncIterator()
+        #expect(try await iterator.next() != nil)
+        resumed.cancel()
+        await runtime.endGeneration()
+        await runtime.shutdown()
     }
 
     private func encodedObject(_ value: some Encodable) throws -> [String: Any] {

@@ -34,10 +34,15 @@ struct ServerEndpointTests {
             metadata: [:]
         )
 
+        let channel = LanguageModelExecutorGenerationChannel()
+        let reader = Task {
+            for try await _ in channel {}
+        }
+        defer { reader.cancel() }
         try await executor.respond(
             to: request,
             model: model,
-            streamingInto: LanguageModelExecutorGenerationChannel()
+            streamingInto: channel
         )
 
         #expect(MockURLProtocol.lastURL?.path == "/v1/chat/completions")

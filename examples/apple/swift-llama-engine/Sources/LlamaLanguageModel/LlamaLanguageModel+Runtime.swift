@@ -27,7 +27,9 @@ final class LlamaLanguageModelRuntimeStorage: @unchecked Sendable {
 actor LlamaLanguageModelRuntime {
     private let engine = LlamaEngine()
     private let configuration: LlamaLanguageModel.Executor.Configuration
-    private var loaded = false
+    private var isBackgrounded = false
+    private var pauseTask: Task<Void, Never>?
+    private var openingTask: Task<EngineStream, any Error>?
     private var loadTask: Task<Void, any Error>?
     private var isGenerating = false
     private var isShuttingDown = false
@@ -37,39 +39,34 @@ actor LlamaLanguageModelRuntime {
         self.configuration = configuration
     }
 
-    func prewarm() {
-        guard !isShuttingDown, !loaded, loadTask == nil else { return }
-
-        let engine = engine
-        let modelConfiguration = configuration.configuration
-        let task = Task {
-            try await engine.load(modelConfiguration)
-        }
-        loadTask = task
-
-        Task {
-            do {
-                try await task.value
-                self.finishLoad(success: true)
-            } catch {
-                self.finishLoad(success: false, error: error)
-            }
-        }
+    func prewarm() async {
+        guard engine.state == .unloaded else { return }
+        try? await ensureLoadedOrResumed()
     }
 
-    func beginGeneration() async throws -> LlamaEngine {
-        guard !isShuttingDown else {
-            throw LlamaError.cancelled
-        }
-
+    func beginGeneration(requestJSON: String) async throws -> EngineStream {
         guard !isGenerating else {
             throw LlamaLanguageModelError.concurrentGeneration
         }
 
         isGenerating = true
+        defer { openingTask = nil }
         do {
             try await ensureLoadedOrResumed()
-            return engine
+            try Task.checkCancellation()
+            guard !isShuttingDown, !isBackgrounded, pauseTask == nil else { throw LlamaError.cancelled }
+
+            let task = Task { [engine] in
+                try Task.checkCancellation()
+                return try await engine.chatCompletionStream(requestJSON: requestJSON)
+            }
+            openingTask = task
+            let stream = try await task.value
+            guard !isShuttingDown, !isBackgrounded, !task.isCancelled, !Task.isCancelled else {
+                stream.cancel()
+                throw LlamaError.cancelled
+            }
+            return stream
         } catch {
             isGenerating = false
             throw error
@@ -100,79 +97,71 @@ actor LlamaLanguageModelRuntime {
     }
 
     func pauseForBackground() async {
-        guard !isShuttingDown, loaded, !isGenerating, engine.state == .ready else { return }
-        try? await engine.pause()
+        isBackgrounded = true
+        if let pauseTask {
+            await pauseTask.value
+            return
+        }
+
+        let task = Task { [loadTask, openingTask, engine] in
+            defer { self.pauseTask = nil }
+            loadTask?.cancel()
+            openingTask?.cancel()
+            if engine.state != .unloaded {
+                try? await engine.pause()
+            }
+            // An already scheduled load or stream open can enter native code after pause.
+            _ = await loadTask?.result
+            _ = await openingTask?.result
+            if engine.state == .ready {
+                try? await engine.pause()
+            }
+        }
+        pauseTask = task
+        await task.value
     }
 
     func resumeForForeground() async {
-        guard !isShuttingDown, loaded, engine.state == .paused else { return }
-        try? await engine.resume()
+        guard !isShuttingDown else { return }
+        isBackgrounded = false
+        await pauseTask?.value
+        if engine.state == .paused {
+            try? await ensureLoadedOrResumed()
+        }
     }
 
     func shutdown() async {
         isShuttingDown = true
-        let pendingLoad = loadTask
-        pendingLoad?.cancel()
-
-        if let pendingLoad {
-            try? await pendingLoad.value
-        }
-
-        guard !isGenerating else { return }
-        guard engine.state != .unloaded else {
-            loaded = false
-            loadTask = nil
-            return
-        }
-
+        await pauseForBackground()
         try? await engine.unload()
-        loaded = false
-        loadTask = nil
     }
 
     private func ensureLoadedOrResumed() async throws {
-        if loaded {
-            switch engine.state {
-            case .paused:
-                try await engine.resume()
-            case .unloaded:
-                loaded = false
-            default:
-                return
-            }
-        }
-
+        while let pauseTask { await pauseTask.value }
+        guard !isShuttingDown, !isBackgrounded else { throw LlamaError.cancelled }
         if let loadTask {
+            return try await loadTask.value
+        }
+        if engine.state == .ready { return }
+
+        let task = Task {
+            defer { self.loadTask = nil }
             do {
-                try await loadTask.value
-                loaded = true
-                self.loadTask = nil
+                try Task.checkCancellation()
+                if engine.state == .paused {
+                    try await engine.resume()
+                } else {
+                    try await engine.load(configuration.configuration)
+                }
+                try Task.checkCancellation()
                 lastLoadError = nil
-                return
             } catch {
-                self.loadTask = nil
-                lastLoadError = error
+                if !Task.isCancelled { lastLoadError = error }
                 throw error
             }
         }
-
-        let engine = engine
-        let modelConfiguration = configuration.configuration
-        let task = Task {
-            try await engine.load(modelConfiguration)
-        }
         loadTask = task
-
-        do {
-            try await task.value
-            loaded = true
-            loadTask = nil
-            lastLoadError = nil
-        } catch {
-            loadTask = nil
-            lastLoadError = error
-            throw error
-        }
+        try await task.value
     }
 
     private var modelFilesPresent: Bool {
@@ -187,18 +176,6 @@ actor LlamaLanguageModelRuntime {
             }
         }
         return true
-    }
-
-    private func finishLoad(success: Bool, error: (any Error)? = nil) {
-        guard !isShuttingDown else {
-            loaded = false
-            loadTask = nil
-            return
-        }
-
-        loaded = success
-        loadTask = nil
-        lastLoadError = success ? nil : error
     }
 }
 

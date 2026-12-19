@@ -157,6 +157,8 @@ jobs:
           file "${lib}"
 
       - name: Swift tests
+        env:
+          LLAMA_ENGINE_TEST_MODEL: ${{ github.workspace }}/models-cache/${{ env.ENGINE_TEST_MODEL_NAME }}
         working-directory: examples/apple/swift-llama-engine
         run: |
           swift build
