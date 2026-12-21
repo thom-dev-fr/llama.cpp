@@ -2919,6 +2919,7 @@ struct llama_moe_cache::impl {
         ggml_backend_t backend = devices[id].backend;
         const int32_t n_expert = g.ref[0]->ne[2];
         size_t group_bytes = 0;
+        size_t n_pending = 0; // async uploads can keep a copy of the source until the next synchronize
         int32_t slot = 0;
         for (int32_t il : g.layers) {
             if (slot >= g.n_slots) {
@@ -2941,6 +2942,11 @@ struct llama_moe_cache::impl {
                     ggml_backend_tensor_set_async(backend, bank, w->data, (size_t) slot*expert_size, (size_t) count*expert_size);
                 }
                 group_bytes += (size_t) count*expert_size;
+                n_pending   += (size_t) count*expert_size;
+                if (n_pending >= 64ull*1024*1024) {
+                    ggml_backend_synchronize(backend);
+                    n_pending = 0;
+                }
                 for (int k = 0; k < LLAMA_MOE_CACHE_SCALE_COUNT; ++k) {
                     if (ggml_tensor * scale_bank = g.scale_banks[ip][k]) {
                         const int64_t rows = g.scale_rows[ip][k];
