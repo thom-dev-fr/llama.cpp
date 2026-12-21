@@ -194,7 +194,7 @@ static std::optional<uint64_t> measure_projector(common_params & params) {
     uint64_t bytes = 0;
     for (const auto & [dev, size] : usage.backend_mem_usage) {
         bytes += size;
-        if (params.moe_cache_fit && params.fit_params) {
+        if (params.moe_cache_fit) {
             for (size_t i = 0; i < ggml_backend_dev_count() && i < params.fit_params_target.size(); ++i) {
                 if (ggml_backend_dev_get(i) == dev) {
                     params.fit_params_target[i] += size;
