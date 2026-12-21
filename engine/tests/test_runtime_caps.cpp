@@ -110,7 +110,23 @@ static void test_probe_chat_capabilities_errors() {
 }
 
 static json runtime_doc(const runtime_caps::runtime_flags & f) {
-    return json::parse(runtime_caps::runtime_document(json::object(), f));
+    return runtime_caps::runtime_document(json::object(), f);
+}
+
+static void test_moe_cache_stats() {
+    CASE("MoE counters keep byte counts above 4 GiB");
+    llama_moe_cache_stats stats;
+    stats.hits = 7;
+    stats.misses = 3;
+    stats.uploaded_bytes = uint64_t(9) << 30;
+    stats.direct_io_bytes = uint64_t(5) << 30;
+    stats.direct_io = true;
+    const auto doc = runtime_caps::moe_cache_section(stats);
+    EXPECT_EQ(doc.at("hits").get<uint64_t>(), uint64_t(7));
+    EXPECT_EQ(doc.at("misses").get<uint64_t>(), uint64_t(3));
+    EXPECT_EQ(doc.at("uploaded_bytes").get<uint64_t>(), stats.uploaded_bytes);
+    EXPECT_EQ(doc.at("direct_io_bytes").get<uint64_t>(), stats.direct_io_bytes);
+    EXPECT(doc.at("direct_io").get<bool>());
 }
 
 static void test_runtime_sections_text_only() {
@@ -198,6 +214,7 @@ void run_runtime_caps_tests() {
     test_probe_chat_capabilities();
     test_probe_chat_capabilities_errors();
     test_runtime_sections_text_only();
+    test_moe_cache_stats();
     test_runtime_sections_multimodal_inputs();
     test_runtime_sections_audio_models();
 }

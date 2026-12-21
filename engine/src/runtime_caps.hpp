@@ -40,7 +40,8 @@ struct runtime_caps {
     static common_json engine_operations_section(const runtime_flags & f);
 
     static std::string document(const common_json & chat_template);
-    static std::string runtime_document(const common_json & chat_template, const runtime_flags & f);
+    static common_json runtime_document(const common_json & chat_template, const runtime_flags & f);
+    static common_json moe_cache_section(const llama_moe_cache_stats & stats);
     static std::string error_document(const std::string & chat_template_error);
 };
 

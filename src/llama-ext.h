@@ -156,6 +156,11 @@ struct llama_moe_cache_stats {
     size_t expert_bytes = 0;
     size_t cache_bytes  = 0;
     size_t layers       = 0;
+    uint64_t hits            = 0;
+    uint64_t misses          = 0;
+    uint64_t uploaded_bytes  = 0;
+    uint64_t direct_io_bytes = 0;
+    bool     direct_io       = false;
 };
 
 LLAMA_API llama_moe_cache_stats llama_get_moe_cache_stats(const llama_context * ctx);

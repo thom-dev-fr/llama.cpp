@@ -68,7 +68,19 @@ llama_engine_status engine_core::get_capabilities(std::string & out_json) {
         set_error("engine not ready");
         return LLAMA_ENGINE_ERR_NOT_LOADED;
     }
-    out_json = caps_json;
+    auto doc = caps_json;
+    if (doc.at("moe_cached_layers").get<size_t>() > 0) {
+        awake_guard awake;
+        auto & queue = ctx->get_response_reader().queue_tasks;
+        if (queue.try_acquire_inflight()) {
+            awake.queue = &queue;
+            const auto stats = llama_get_moe_cache_stats(ctx->get_llama_context());
+            if (stats.layers > 0) {
+                doc["moe_cache_stats"] = runtime_caps::moe_cache_section(stats);
+            }
+        }
+    }
+    out_json = doc.dump();
     return LLAMA_ENGINE_OK;
 }
 

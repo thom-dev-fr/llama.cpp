@@ -162,7 +162,7 @@ public final class LlamaEngine: @unchecked Sendable {
 
     /// Reads the capabilities of the loaded configuration.
     ///
-    /// The engine copies this snapshot after each successful load or resume.
+    /// The configuration is captured at load or resume. MoE counters are read on each call.
     /// The call never loads or resumes a model: it throws
     /// ``LlamaError/notLoaded`` unless the engine is ``EngineState/ready``.
     ///

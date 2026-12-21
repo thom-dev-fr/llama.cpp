@@ -63,7 +63,7 @@ json runtime_caps::engine_operations_section(const runtime_flags & f) {
     };
 }
 
-std::string runtime_caps::runtime_document(const json & chat_template, const runtime_flags & f) {
+json runtime_caps::runtime_document(const json & chat_template, const runtime_flags & f) {
     return json {
         { "schema_version",     schema_version                },
         { "chat_template",      chat_template                 },
@@ -72,7 +72,17 @@ std::string runtime_caps::runtime_document(const json & chat_template, const run
         { "moe_cache_allocated_bytes", f.moe.cache_bytes      },
         { "moe_mapped_expert_bytes",   f.moe.expert_bytes     },
         { "moe_cached_layers",         f.moe.layers           },
-    }.dump();
+    };
+}
+
+json runtime_caps::moe_cache_section(const llama_moe_cache_stats & stats) {
+    return json {
+        { "hits",            stats.hits            },
+        { "misses",          stats.misses          },
+        { "uploaded_bytes",  stats.uploaded_bytes  },
+        { "direct_io_bytes", stats.direct_io_bytes },
+        { "direct_io",       stats.direct_io       },
+    };
 }
 
 std::string runtime_caps::error_document(const std::string & chat_template_error) {

@@ -37,6 +37,9 @@ public struct EngineCapabilities: Sendable, Hashable {
     public var moeMappedExpertBytes: UInt64?
     public var moeCachedLayers: UInt64?
 
+    /// Live counters for the current context. Absent without a resident MoE cache.
+    public var moeCacheStats: MoECacheStats?
+
     /// The JSON document as returned by the engine.
     public var rawJSON: String
 
@@ -70,6 +73,7 @@ public struct EngineCapabilities: Sendable, Hashable {
         moeCacheAllocatedBytes = document.moeCacheAllocatedBytes
         moeMappedExpertBytes = document.moeMappedExpertBytes
         moeCachedLayers = document.moeCachedLayers
+        moeCacheStats = document.moeCacheStats
     }
 
     private struct Document: Decodable {
@@ -81,6 +85,7 @@ public struct EngineCapabilities: Sendable, Hashable {
         var moeCacheAllocatedBytes: UInt64?
         var moeMappedExpertBytes: UInt64?
         var moeCachedLayers: UInt64?
+        var moeCacheStats: MoECacheStats?
 
         enum CodingKeys: String, CodingKey {
             case schemaVersion = "schema_version"
@@ -91,7 +96,33 @@ public struct EngineCapabilities: Sendable, Hashable {
             case moeCacheAllocatedBytes = "moe_cache_allocated_bytes"
             case moeMappedExpertBytes = "moe_mapped_expert_bytes"
             case moeCachedLayers = "moe_cached_layers"
+            case moeCacheStats = "moe_cache_stats"
         }
+    }
+}
+
+/// Cumulative expert lookups since the context was created, including warmup.
+public struct MoECacheStats: Decodable, Sendable, Hashable {
+    public let hits: UInt64?
+    public let misses: UInt64?
+    /// Expert data uploaded to the cache, including transfers from mapped memory.
+    public let uploadedBytes: UInt64?
+    /// Payload read through direct I/O. Excludes mmap page faults and alignment padding.
+    public let directIOBytes: UInt64?
+    /// False after a failed direct read switches the cache back to mmap.
+    public let directIO: Bool?
+
+    /// Fraction of lookups served from the cache, or nil before the first lookup.
+    public var hitRate: Double? {
+        guard let hits, let misses, hits != 0 || misses != 0 else { return nil }
+        return Double(hits) / (Double(hits) + Double(misses))
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case hits, misses
+        case uploadedBytes = "uploaded_bytes"
+        case directIOBytes = "direct_io_bytes"
+        case directIO = "direct_io"
     }
 }
 

@@ -249,6 +249,8 @@ Call `LlamaEngine.measureMemory(for:)` before loading. Its `effective.moeCacheBy
 
 After loading or resuming, read the same three placement fields from `try await engine.capabilities()` to verify the actual mapping. A zero mapped count means the application cannot assume any memory saving from streaming. Missing fields mean the engine does not report placement.
 
+`try await engine.capabilities().moeCacheStats` reads cumulative hits, misses, uploaded bytes and direct I/O status without waking an idle model. It is absent when the cache is not resident. The counters reset when the context is recreated. `hitRate` ranges from 0 to 1 and is nil before the first lookup. `directIOBytes` counts payload read by the direct reader only. It cannot measure disk traffic from mmap page faults.
+
 ## Multi-Token Prediction (MTP) speculative decoding
 
 For models that ship with an MTP head (e.g. recent Qwen3 MTP variants), enable speculative decoding with `enableMTP: true`:

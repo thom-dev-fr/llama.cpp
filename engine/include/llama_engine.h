@@ -352,7 +352,9 @@ llama_engine_status llama_engine_probe_chat_capabilities(
 // PAUSED, transitions) returns LLAMA_ENGINE_ERR_NOT_LOADED and *out_json ==
 // NULL. Never loads or resumes the model. The idle sleep of the server does
 // not invalidate it: the document describes the configuration, it does not
-// mean the context is resident.
+// mean the context is resident. A resident MoE cache adds moe_cache_stats
+// with hits, misses, uploaded_bytes, direct_io_bytes and direct_io.
+// Counters start over when the context is recreated.
 llama_engine_status llama_engine_get_capabilities(
     llama_engine_t * engine,
     char          ** out_json);

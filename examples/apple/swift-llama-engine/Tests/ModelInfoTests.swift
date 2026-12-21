@@ -279,7 +279,49 @@ struct ModelInfoTests {
         #expect(caps.moeCacheAllocatedBytes == effective.moeCacheAllocatedBytes)
         #expect(caps.moeMappedExpertBytes == effective.moeMappedExpertBytes)
         #expect(caps.moeCachedLayers == effective.moeCachedLayers)
+        #expect(caps.moeCacheStats == nil)
         #expect(try EngineCapabilities(json: "{}").moeMappedExpertBytes == nil)
+    }
+
+    @Test func decodesLiveMoECacheStats() throws {
+        let caps = try EngineCapabilities(json: #"{"moe_cache_stats":{"hits":6,"misses":2,"uploaded_bytes":8589934592,"direct_io_bytes":4294967296,"direct_io":false}}"#)
+        let stats = try #require(caps.moeCacheStats)
+        #expect(stats.hitRate == 0.75)
+        #expect(stats.uploadedBytes == 8_589_934_592)
+        #expect(stats.directIOBytes == 4_294_967_296)
+        #expect(stats.directIO == false)
+        let empty = try EngineCapabilities(json: #"{"moe_cache_stats":{"hits":0,"misses":0}}"#)
+        #expect(empty.moeCacheStats?.hitRate == nil)
+        #expect(empty.moeCacheStats?.directIO == nil)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LLAMA_ENGINE_TEST_MOE_MODEL"] != nil))
+    func moeCacheCountersAdvanceAfterGeneration() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["LLAMA_ENGINE_TEST_MOE_MODEL"])
+        let engine = LlamaEngine()
+        try await engine.load(ModelConfig(modelPath: URL(fileURLWithPath: path), contextSize: 256,
+            extraJSON: #"{"fit_params":false,"moe":{"cpu_moe":true,"stream":true,"cache_mib":16}}"#))
+        let before = try await engine.capabilities()
+        let initial = try #require(before.moeCacheStats)
+        _ = try await engine.chatCompletion(requestJSON: #"{"messages":[{"role":"user","content":"Once upon a time"}],"max_tokens":12}"#)
+        let after = try await engine.capabilities()
+        let current = try #require(after.moeCacheStats)
+        let previousLookups = try #require(initial.hits) + #require(initial.misses)
+        let lookups = try #require(current.hits) + #require(current.misses)
+        #expect(lookups > previousLookups)
+        #expect(current.hitRate != nil)
+        #expect(try #require(current.uploadedBytes) > 0)
+        if current.directIO == true {
+            #expect(try #require(current.directIOBytes) > 0)
+        } else {
+            #expect(current.directIOBytes == 0)
+        }
+        #expect(after.moeCacheAllocatedBytes == before.moeCacheAllocatedBytes)
+        try await engine.pause()
+        try await engine.resume()
+        let resumed = try await engine.capabilities()
+        #expect(resumed.moeCacheStats == initial)
+        try await engine.unload()
     }
 
     @Test func decodesMeasuredProjectorAndMTPDraft() throws {

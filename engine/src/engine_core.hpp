@@ -5,6 +5,7 @@
 #include "chat_route_adapter.hpp"
 #include "engine_lifecycle.hpp"
 #include "inflight_registry.hpp"
+#include "json.h"
 #include "realtime_session.hpp"
 #include "server-context.h"
 
@@ -148,7 +149,7 @@ private:
     std::shared_ptr<server_routes>         routes;
     std::thread                            loop_thread;
     std::unique_ptr<server_context_meta>   meta;
-    std::string                            caps_json;
+    common_json                            caps_json;
     bool                                   mtp_active = false;
     // the realtime session, its worker may still use ctx: joined before ctx goes
     std::shared_ptr<realtime_session>      realtime;

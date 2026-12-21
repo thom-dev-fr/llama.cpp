@@ -16,6 +16,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <random>
 #include <regex>
 #include <string>
@@ -1051,6 +1052,27 @@ static void test_server_response_terminate(testing & t) {
     t.assert_true("reader added later gets an error", is_unavailable(rd_late.next(stop_now)));
 }
 
+static void test_server_queue_snapshot(testing & t) {
+    server_queue queue;
+    std::promise<void> asleep;
+    queue.on_update_slots([]() {});
+    queue.on_sleeping_state([&](bool sleeping) {
+        if (sleeping) {
+            asleep.set_value();
+        }
+    });
+
+    if (t.assert_true("snapshot admitted while awake", queue.try_acquire_inflight())) {
+        queue.release_inflight();
+    }
+    std::thread loop([&]() { queue.start_loop(0); });
+    asleep.get_future().wait();
+    t.assert_true("snapshot refused during sleep", !queue.try_acquire_inflight());
+    t.assert_true("snapshot did not wake the model", queue.is_sleeping());
+    queue.terminate();
+    loop.join();
+}
+
 static void test_server_queue_deferred_order(testing & t) {
     server_queue queue;
 
@@ -1903,6 +1925,7 @@ int main(int argc, char ** argv) {
     t.test("server_pipe",                     test_server_pipe);
     t.test("server_response_terminate",       test_server_response_terminate);
     t.test("server_queue_deferred_order",     test_server_queue_deferred_order);
+    t.test("server_queue_snapshot",           test_server_queue_snapshot);
     t.test("decision_escape",                 test_decision_escape);
     t.test("rerank_template",                 test_rerank_template);
     t.test("decision_class_scores",           test_decision_class_scores);

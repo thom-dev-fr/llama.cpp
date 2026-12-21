@@ -72,6 +72,16 @@ public:
     // the server then stays awake until the caller calls release_inflight()
     void wait_until_no_sleep();
 
+    // Pin the context for a snapshot without waking a sleeping server.
+    bool try_acquire_inflight() {
+        std::lock_guard<std::mutex> lock(mutex_tasks);
+        if (sleeping || !running) {
+            return false;
+        }
+        ++n_inflight;
+        return true;
+    }
+
     // let the server sleep again once the caller no longer uses the server state
     void release_inflight();
 

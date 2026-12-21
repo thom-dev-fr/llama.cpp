@@ -596,8 +596,8 @@ struct moe_cache_reader {
 
     std::vector<file> files;
     std::unordered_map<ggml_backend_t, stage> stages;
-    bool   ok    = true; // false after a failed read, then the uploads read through mmap
-    size_t bytes = 0;    // read with direct I/O
+    std::atomic<bool>     ok{true}; // fall back to mmap on read failure
+    std::atomic<uint64_t> bytes{0};
 
     // the workers read pieces[n_taken, n_ready), the calling thread uploads them in order
     std::vector<std::thread> workers;
@@ -860,7 +860,7 @@ struct moe_cache_reader {
                     ggml_backend_event_record(s.event, backend);
                 }
                 s.busy = !st.copies_source;
-                bytes += p.n;
+                bytes.fetch_add(p.n, std::memory_order_relaxed);
             } else {
                 ggml_backend_tensor_set_async(backend, p.dst, p.src, p.dst_offs, p.n);
             }
@@ -1125,6 +1125,7 @@ struct llama_moe_cache::impl {
     stats stats_small; // up to 8 tokens per ubatch
     stats stats_large;
     stats stats_copy;  // experts copied from the cache for large batches
+    std::mutex stats_mutex;
 
     std::vector<device> devices;
     std::vector<group> groups;
@@ -2270,14 +2271,16 @@ struct llama_moe_cache::impl {
         for (const ggml_tensor * t : g.ref) {
             expert_bytes += t->nb[2];
         }
-        stats_small.hits   += counts[0] - g.dev.counts[0];
-        stats_small.misses += counts[1] - g.dev.counts[1];
-        stats_small.bytes  += (counts[1] - g.dev.counts[1])*expert_bytes;
-
         // the device counts the misses that it copied, the host part the others
         const size_t n_cpu = hp.n_cpu.exchange(0);
-        stats_small.misses += n_cpu;
-        stats_small.cpu    += n_cpu;
+        const size_t misses = counts[1] - g.dev.counts[1];
+        {
+            std::lock_guard<std::mutex> lock(stats_mutex);
+            stats_small.hits   += counts[0] - g.dev.counts[0];
+            stats_small.misses += misses + n_cpu;
+            stats_small.bytes  += misses*expert_bytes;
+            stats_small.cpu    += n_cpu;
+        }
 
         g.dev.counts[0] = counts[0];
         g.dev.counts[1] = counts[1];
@@ -2599,11 +2602,14 @@ struct llama_moe_cache::impl {
             uploads.clear();
         }
 
-        stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
-        st.hits   += n_hit;
-        st.misses += fills.size() + cpu.size();
-        st.cpu    += cpu.size();
-        st.bytes  += bytes;
+        {
+            std::lock_guard<std::mutex> lock(stats_mutex);
+            stats & st = ids.size() <= (size_t) 8*n_expert_used ? stats_small : stats_large;
+            st.hits   += n_hit;
+            st.misses += fills.size() + cpu.size();
+            st.cpu    += cpu.size();
+            st.bytes  += bytes;
+        }
 
         // the next copy synchronizes the backend before it changes the slot map again
         ggml_backend_tensor_set_async(backend, dst, l.slot_map->data, 0, ggml_nbytes(l.slot_map));
@@ -3325,7 +3331,16 @@ void llama_moe_cache::borrow(ggml_backend_t backend, size_t size, bool plan_only
 }
 
 llama_moe_cache_stats llama_moe_cache::stats() const {
-    return pimpl->placement;
+    std::lock_guard<std::mutex> lock(pimpl->stats_mutex);
+    auto result = pimpl->placement;
+    result.hits           = pimpl->stats_small.hits + pimpl->stats_large.hits;
+    result.misses         = pimpl->stats_small.misses + pimpl->stats_large.misses;
+    result.uploaded_bytes = pimpl->stats_small.bytes + pimpl->stats_large.bytes;
+    if (pimpl->reader) {
+        result.direct_io       = pimpl->reader->ok.load(std::memory_order_relaxed);
+        result.direct_io_bytes = pimpl->reader->bytes.load(std::memory_order_relaxed);
+    }
+    return result;
 }
 
 size_t llama_moe_cache::borrow_size(ggml_backend_dev_t dev) const {
