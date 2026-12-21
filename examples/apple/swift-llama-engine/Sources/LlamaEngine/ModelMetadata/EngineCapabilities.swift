@@ -105,9 +105,9 @@ public struct EngineCapabilities: Sendable, Hashable {
 public struct MoECacheStats: Decodable, Sendable, Hashable {
     public let hits: UInt64?
     public let misses: UInt64?
-    /// Expert data uploaded to the cache, including transfers from mapped memory.
+    /// Expert data uploaded to the cache, including transfers from mapped memory. Excludes the cache fill at load.
     public let uploadedBytes: UInt64?
-    /// Payload read through direct I/O. Excludes mmap page faults and alignment padding.
+    /// Payload read through direct I/O, including the cache fill at load. Excludes mmap page faults and alignment padding.
     public let directIOBytes: UInt64?
     /// False after a failed direct read switches the cache back to mmap.
     public let directIO: Bool?
