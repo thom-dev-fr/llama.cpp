@@ -2600,7 +2600,8 @@ private:
         SRV_ERR("task id = %d, error: %s\n", id_task, error.c_str());
 
         if (type == ERROR_TYPE_EXCEED_CONTEXT_SIZE) {
-            GGML_ASSERT(n_ctx > 0 && n_prompt_tokens > 0);
+            // the task of a realtime conversation has no prompt tokens, its input comes from the stream
+            GGML_ASSERT(n_ctx > 0 && n_prompt_tokens >= 0);
         }
 
         auto res = std::make_unique<server_task_result_error>();
